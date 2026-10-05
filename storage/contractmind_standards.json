@@ -1,0 +1,249 @@
+{
+  "source": "<ContractMind_DIR>\\backend\\app\\scripts\\seed_data.py",
+  "source_sha256_16": "32849cfcb36e5cd3",
+  "exported_at": "2026-11-21 14:56:05",
+  "note": "ContractMind 标准条款库；只读导出，组件用它做修改建议的参考条文。",
+  "standard_clauses": [
+    {
+      "code": "STD_PARTIES",
+      "name": "合同主体",
+      "clause_category": "主体",
+      "keywords": [
+        "甲方",
+        "乙方"
+      ],
+      "contract_type": "ALL",
+      "required": true,
+      "risk_level_if_missing": "HIGH",
+      "standard_text": "甲乙双方应列明完整名称、统一社会信用代码、有效地址和授权代表，并保证签约主体具有相应履约资格。",
+      "enabled": true
+    },
+    {
+      "code": "STD_PAYMENT",
+      "name": "付款约定",
+      "clause_category": "付款",
+      "keywords": [
+        "付款",
+        "支付"
+      ],
+      "contract_type": "PURCHASE",
+      "required": true,
+      "risk_level_if_missing": "MEDIUM",
+      "standard_text": "甲方应在验收合格并收到合法有效发票后30日内，以银行转账方式支付合同价款；逾期责任由双方书面约定。",
+      "enabled": true
+    },
+    {
+      "code": "STD_ACCEPTANCE",
+      "name": "验收程序",
+      "clause_category": "验收",
+      "keywords": [
+        "验收"
+      ],
+      "contract_type": "PURCHASE",
+      "required": true,
+      "risk_level_if_missing": "MEDIUM",
+      "standard_text": "双方按照附件中明确的技术指标进行验收，甲方应在交付后10个工作日内书面反馈异议，乙方在合理期限内整改。",
+      "enabled": true
+    },
+    {
+      "code": "STD_LIABILITY",
+      "name": "违约责任",
+      "clause_category": "责任",
+      "keywords": [
+        "违约",
+        "赔偿"
+      ],
+      "contract_type": "ALL",
+      "required": true,
+      "risk_level_if_missing": "HIGH",
+      "standard_text": "违约方应就其违约行为造成的可证明直接损失承担赔偿责任，双方按过错程度承担相应责任。",
+      "enabled": true
+    },
+    {
+      "code": "STD_CAP",
+      "name": "责任上限",
+      "clause_category": "责任",
+      "keywords": [
+        "责任上限",
+        "累计赔偿",
+        "赔偿上限"
+      ],
+      "contract_type": "ALL",
+      "required": true,
+      "risk_level_if_missing": "MEDIUM",
+      "standard_text": "除故意、重大过失以及依法不得限制的责任外，任何一方的累计赔偿责任原则上不超过合同总金额。",
+      "enabled": true
+    },
+    {
+      "code": "STD_DISPUTE",
+      "name": "争议解决",
+      "clause_category": "争议",
+      "keywords": [
+        "争议解决",
+        "人民法院",
+        "仲裁委员会",
+        "诉讼"
+      ],
+      "contract_type": "ALL",
+      "required": true,
+      "risk_level_if_missing": "MEDIUM",
+      "standard_text": "因本合同产生的争议，双方应先友好协商；协商不成的，向合同履行地有管辖权的人民法院提起诉讼。",
+      "enabled": true
+    },
+    {
+      "code": "STD_FORCE",
+      "name": "不可抗力",
+      "clause_category": "不可抗力",
+      "keywords": [
+        "不可抗力"
+      ],
+      "contract_type": "ALL",
+      "required": true,
+      "risk_level_if_missing": "LOW",
+      "standard_text": "发生不可抗力时，受影响方应及时通知并提供证明，合理减损，双方协商延期、部分履行或解除合同。",
+      "enabled": true
+    },
+    {
+      "code": "STD_CONFIDENTIAL",
+      "name": "保密义务",
+      "clause_category": "保密",
+      "keywords": [
+        "保密"
+      ],
+      "contract_type": "ALL",
+      "required": true,
+      "risk_level_if_missing": "MEDIUM",
+      "standard_text": "双方对履约中获知且明确标识的非公开商业信息承担保密义务，为期三年；已公开、合法取得或依法必须披露的信息除外。",
+      "enabled": true
+    },
+    {
+      "code": "STD_IP",
+      "name": "知识产权",
+      "clause_category": "知识产权",
+      "keywords": [
+        "知识产权",
+        "著作权"
+      ],
+      "contract_type": "OUTSOURCING",
+      "required": true,
+      "risk_level_if_missing": "HIGH",
+      "standard_text": "双方各自已有知识产权仍归原权利人所有。新增成果的归属、使用许可及费用应在附件中另行明确约定。",
+      "enabled": true
+    },
+    {
+      "code": "STD_DATA",
+      "name": "数据安全",
+      "clause_category": "数据安全",
+      "keywords": [
+        "数据安全",
+        "个人信息"
+      ],
+      "contract_type": "OUTSOURCING",
+      "required": true,
+      "risk_level_if_missing": "HIGH",
+      "standard_text": "受托方仅按合同目的处理数据，采取访问控制、最小权限与加密措施；发生安全事件及时通知委托方，服务终止后按约定返还或删除数据。",
+      "enabled": true
+    },
+    {
+      "code": "STD_CHANGE",
+      "name": "合同变更",
+      "clause_category": "权利义务",
+      "keywords": [
+        "变更",
+        "修改"
+      ],
+      "contract_type": "ALL",
+      "required": false,
+      "risk_level_if_missing": "MEDIUM",
+      "standard_text": "本合同的变更应由双方协商一致并以书面形式确认；单方通知不构成合同内容的变更。",
+      "enabled": true
+    },
+    {
+      "code": "STD_TERMINATION",
+      "name": "解除与交接",
+      "clause_category": "解除",
+      "keywords": [
+        "解除",
+        "终止"
+      ],
+      "contract_type": "ALL",
+      "required": true,
+      "risk_level_if_missing": "MEDIUM",
+      "standard_text": "一方严重违约且在书面催告后的合理期限内未补救，另一方可解除合同；双方应完成已履行部分结算及必要交接。",
+      "enabled": true
+    },
+    {
+      "code": "STD_DELIVERY",
+      "name": "交付安排",
+      "clause_category": "交付",
+      "keywords": [
+        "交付",
+        "交货"
+      ],
+      "contract_type": "SALES",
+      "required": true,
+      "risk_level_if_missing": "MEDIUM",
+      "standard_text": "双方应明确交付物、数量、质量、交付日期与地点，并约定运输及风险转移节点。",
+      "enabled": true
+    },
+    {
+      "code": "STD_EMPLOYMENT",
+      "name": "劳动报酬与工时",
+      "clause_category": "劳动",
+      "keywords": [
+        "工资",
+        "劳动报酬",
+        "工时"
+      ],
+      "contract_type": "EMPLOYMENT",
+      "required": true,
+      "risk_level_if_missing": "HIGH",
+      "standard_text": "双方应明确工作岗位、工作地点、工时制度、工资标准和支付日期，并依法安排休息休假及缴纳社会保险。",
+      "enabled": true
+    },
+    {
+      "code": "STD_NDA",
+      "name": "保密信息例外",
+      "clause_category": "保密",
+      "keywords": [
+        "公开信息",
+        "已经公开",
+        "合法取得"
+      ],
+      "contract_type": "NDA",
+      "required": true,
+      "risk_level_if_missing": "MEDIUM",
+      "standard_text": "保密信息不包括已经公开的信息、接收方事先合法持有的信息、独立开发的信息以及依法从第三方合法取得的信息。",
+      "enabled": true
+    },
+    {
+      "code": "STD_NOTICE",
+      "name": "通知送达",
+      "clause_category": "通知",
+      "keywords": [
+        "送达",
+        "通知地址"
+      ],
+      "contract_type": "ALL",
+      "required": false,
+      "risk_level_if_missing": "LOW",
+      "standard_text": "双方应列明有效通知地址和电子邮箱，地址变更应及时书面通知。重要通知应保留送达记录。",
+      "enabled": true
+    },
+    {
+      "code": "STD_SIGN",
+      "name": "签署生效",
+      "clause_category": "签署",
+      "keywords": [
+        "签字",
+        "盖章",
+        "签署日期"
+      ],
+      "contract_type": "ALL",
+      "required": true,
+      "risk_level_if_missing": "MEDIUM",
+      "standard_text": "本合同经双方授权代表签字或按约定盖章后生效，并填写签署日期；签署人员的授权范围须经核实。",
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,317 @@
+{
+  "_note": "ContractMind 功能台账：对方的每个前端页面与每个后端路由，必须在这里有一条明确的处置（等价实现 / 部分实现 / 不适用）与理由。scripts/qa_feature_inventory.py 只读对方源码做完整性核对，缺一条就报错——避免'逐项对照'停留在文档里而漏项。",
+  "_discipline": "全程只读 ContractMind：不读其数据库、不改其文件、不启其服务。",
+  "entries": [
+    {
+      "id": "LoginView",
+      "kind": "view",
+      "title": "登录",
+      "views": [
+        "LoginView.vue"
+      ],
+      "routes": [
+        "POST /auth/login",
+        "GET /auth/me",
+        "POST /auth/logout"
+      ],
+      "status": "partial",
+      "where": "设置面板「ContractMind」一节的账号/密码/登录按钮（Token 只存内存，不落盘）",
+      "reason": "组件不做用户管理：不实现 /auth/me 与 /auth/logout（会话随进程结束即丢弃），也不存凭据。",
+      "verify": [
+        "scripts/qa_panel_cm.py",
+        "scripts/qa_sync_single_source.py"
+      ],
+      "verify_routes": [
+        "POST /auth/login"
+      ]
+    },
+    {
+      "id": "UploadView",
+      "kind": "view",
+      "title": "合同上传 + 触发评审",
+      "views": [
+        "UploadView.vue"
+      ],
+      "routes": [
+        "POST /contracts/upload",
+        "POST /contracts/{contract_id}/review",
+        "GET /demo/contracts",
+        "POST /demo/contracts/{filename}/upload"
+      ],
+      "status": "equivalent",
+      "where": "面板「归档当前合同」：上传当前文档（multipart 字段名 file）并触发评审",
+      "reason": "",
+      "verify_routes": [
+        "POST /contracts/upload",
+        "POST /contracts/{contract_id}/review"
+      ],
+      "verify": [
+        "scripts/qa_sync_live.py",
+        "scripts/qa_control_center_cm.py"
+      ]
+    },
+    {
+      "id": "ContractsView",
+      "kind": "view",
+      "title": "合同档案列表",
+      "views": [
+        "ContractsView.vue"
+      ],
+      "routes": [
+        "GET /contracts"
+      ],
+      "status": "equivalent",
+      "where": "面板「合同档案」下拉（最近 8 份：名称 · 状态 · 风险数，保留选中、长名省略）",
+      "reason": "",
+      "verify": [
+        "scripts/qa_panel_cm.py",
+        "scripts/qa_control_center_cm.py"
+      ],
+      "verify_routes": [
+        "GET /contracts"
+      ]
+    },
+    {
+      "id": "ContractDetailView",
+      "kind": "view",
+      "title": "合同详情 / 风险清单 / 评审结论 / 报告",
+      "views": [
+        "ContractDetailView.vue"
+      ],
+      "routes": [
+        "GET /contracts/{contract_id}",
+        "GET /contracts/{contract_id}/review-status",
+        "GET /contracts/{contract_id}/reviews",
+        "GET /contracts/{contract_id}/risks",
+        "GET /contracts/{contract_id}/missing-clauses",
+        "GET /contracts/{contract_id}/report/html",
+        "GET /contracts/{contract_id}/report/pdf"
+      ],
+      "status": "equivalent",
+      "where": "面板「评审」摘要行 + 可展开的「风险清单」（风险 + 缺失条款，含与本地清单对账）+ 「查看报告」（HTML/PDF 两种）",
+      "reason": "",
+      "verify": [
+        "scripts/qa_taxonomy_alignment.py",
+        "scripts/qa_control_center_cm.py",
+        "scripts/qa_client_contract.py"
+      ],
+      "verify_routes": [
+        "GET /contracts/{contract_id}/review-status",
+        "GET /contracts/{contract_id}/risks",
+        "GET /contracts/{contract_id}/missing-clauses",
+        "GET /contracts/{contract_id}/report/pdf"
+      ]
+    },
+    {
+      "id": "contracts-admin",
+      "kind": "module",
+      "title": "合同管理侧接口（删除 / 重评审 / 原件与页面图 / 可视化裁剪）",
+      "views": [],
+      "routes": [
+        "DELETE /contracts/{contract_id}",
+        "POST /contracts/{contract_id}/re-review",
+        "GET /contracts/{contract_id}/file",
+        "GET /contracts/{contract_id}/pages/{page_id}/image",
+        "GET /contracts/{contract_id}/visual-findings/{finding_id}/image",
+        "GET /contracts/{contract_id}/pages",
+        "GET /contracts/{contract_id}/clauses",
+        "GET /contracts/{contract_id}/elements",
+        "GET /contracts/{contract_id}/clause-comparisons",
+        "GET /contracts/{contract_id}/visual-findings"
+      ],
+      "status": "not-applicable",
+      "where": "",
+      "reason": "按纪律组件对 ContractMind 只读：不删它的数据。重评审对已改文件无意义（re-review 用的是它那边已存的文件，本地改完要重新 upload，走「归档当前合同」即可）。原件/页面图/可视化裁剪是它自己的页面渲染资源，组件在本地屏幕上直接标注，不需要取它的图。pages/clauses/elements/clause-comparisons 是它内部评审的中间结果（分页、条款切分、版面元素、与标准条款的比对），供它自己的详情页渲染；组件侧有自己的屏幕定位与清单，不消费这些中间态。visual-findings 的条目级别接口同理（要的是风险清单，不是视觉发现）。",
+      "verify": []
+    },
+    {
+      "id": "DashboardView",
+      "kind": "view",
+      "title": "统计看板",
+      "views": [
+        "DashboardView.vue"
+      ],
+      "routes": [
+        "GET /dashboard/statistics"
+      ],
+      "status": "equivalent",
+      "where": "面板「服务端」一行：合同数（完成数）· 风险数 · 均分",
+      "reason": "",
+      "verify": [
+        "scripts/qa_control_center_cm.py"
+      ],
+      "verify_routes": [
+        "GET /dashboard/statistics"
+      ]
+    },
+    {
+      "id": "ComputeDashboardView",
+      "kind": "view",
+      "title": "算力看板",
+      "views": [
+        "ComputeDashboardView.vue"
+      ],
+      "routes": [
+        "GET /system/status",
+        "GET /llm/status",
+        "GET /system/llm-calls"
+      ],
+      "status": "partial",
+      "where": "面板状态行的「模型 …」一段（来自 /llm/status）与规则快照里的 system_status",
+      "reason": "/system/llm-calls 是调用流水明细，属对方运维视图；组件侧没有对应的桌面场景，不补。",
+      "verify": [
+        "scripts/check_contractmind_fit.py"
+      ],
+      "verify_routes": [
+        "GET /llm/status",
+        "GET /system/status"
+      ]
+    },
+    {
+      "id": "RiskRulesView",
+      "kind": "view",
+      "title": "规则库管理",
+      "views": [
+        "RiskRulesView.vue"
+      ],
+      "routes": [
+        "GET /risk-rules",
+        "POST /risk-rules",
+        "PUT /risk-rules/{entity_id}",
+        "DELETE /risk-rules/{entity_id}"
+      ],
+      "status": "partial",
+      "where": "面板「拉取规则」：GET /risk-rules 只读拉取 → 本地快照（离线可用）",
+      "reason": "按 D3 决策组件不写回对方规则库（POST/PUT/DELETE 一概不用）；规则只在 ContractMind 侧维护。",
+      "verify": [
+        "scripts/sync_rules.py",
+        "scripts/qa_sync_single_source.py"
+      ],
+      "verify_routes": [
+        "GET /risk-rules"
+      ]
+    },
+    {
+      "id": "StandardClausesView",
+      "kind": "view",
+      "title": "标准条款库",
+      "views": [
+        "StandardClausesView.vue"
+      ],
+      "routes": [
+        "GET /standard-clauses",
+        "POST /standard-clauses",
+        "PUT /standard-clauses/{entity_id}",
+        "DELETE /standard-clauses/{entity_id}"
+      ],
+      "status": "partial",
+      "where": "只读导出对方种子数据 → storage/contractmind_standards.json，用作提示卡「参考条文」",
+      "reason": "同上只读纪律：不增删改对方标准条款。离线时从对方 seed_data.py 只读导出，不需要登录。",
+      "verify": [
+        "scripts/qa_standards.py",
+        "scripts/qa_finding_reference.py"
+      ],
+      "verify_routes": [
+        "GET /standard-clauses"
+      ]
+    },
+    {
+      "id": "FeedbackView",
+      "kind": "view",
+      "title": "反馈",
+      "views": [
+        "FeedbackView.vue"
+      ],
+      "routes": [
+        "GET /risks/{risk_id}",
+        "POST /risks/{risk_id}/feedback",
+        "GET /feedback",
+        "GET /feedback/export/{format}"
+      ],
+      "status": "partial",
+      "where": "面板「回传决策」（POST /risks/{risk_id}/feedback，payload 与对方 FeedbackInput 逐字段对齐）+ 悬浮球「待回传」角标",
+      "reason": "GET /risks/{id}、GET /feedback、/feedback/export 是对方侧的反馈查阅与导出页面；组件的反馈来源是自己的决策闭环（本地 SQLite），不需要再取对方列表。",
+      "verify": [
+        "scripts/qa_sync_single_source.py",
+        "scripts/sync_feedback.py"
+      ],
+      "verify_routes": [
+        "POST /risks/{risk_id}/feedback"
+      ]
+    },
+    {
+      "id": "ChatView",
+      "kind": "view",
+      "title": "合同问答",
+      "views": [
+        "ChatView.vue"
+      ],
+      "routes": [
+        "POST /contracts/{contract_id}/chat/sessions",
+        "GET /contracts/{contract_id}/chat/sessions",
+        "GET /chat/sessions/{session_id}/messages",
+        "POST /chat/sessions/{session_id}/messages"
+      ],
+      "status": "not-applicable",
+      "where": "",
+      "reason": "会话是长驻服务端状态（要有会话列表、消息流、流式回复的完整对话界面）。组件是屏幕上的就地提示，不做第二个对话客户端；需要问合同时用「查看报告」跳对方页面。",
+      "verify": []
+    },
+    {
+      "id": "EvaluationView",
+      "kind": "view",
+      "title": "评测",
+      "views": [
+        "EvaluationView.vue"
+      ],
+      "routes": [
+        "GET /evaluations",
+        "POST /evaluations/run-demo"
+      ],
+      "status": "not-applicable",
+      "where": "",
+      "reason": "属对方的模型/规则评测能力（跑评测集、看指标），是服务端运维场景，桌面组件侧没有对应动作。",
+      "verify": []
+    },
+    {
+      "id": "SettingsView",
+      "kind": "view",
+      "title": "设置",
+      "views": [
+        "SettingsView.vue"
+      ],
+      "routes": [
+        "GET /health",
+        "POST /llm/test",
+        "POST /database/test",
+        "POST /ocr/test",
+        "POST /vision/test",
+        "GET /system/prompts"
+      ],
+      "status": "partial",
+      "where": "组件有自己的设置面板（对齐它的视觉规范与分组）；/health 用于连接状态，/system/status、/llm/status 用于服务端一行",
+      "reason": "/llm/test、/database/test、/ocr/test、/vision/test、/system/prompts 是对方侧的自检与提示词管理，属服务端配置；组件侧不触发对方的自检，也不改它的提示词。",
+      "verify": [
+        "scripts/qa_panel_layout.py",
+        "scripts/qa_panel_cm.py"
+      ],
+      "verify_routes": [
+        "GET /health"
+      ]
+    },
+    {
+      "id": "demo",
+      "kind": "module",
+      "title": "演示数据接口",
+      "views": [],
+      "routes": [
+        "GET /demo/contracts",
+        "POST /demo/contracts/{filename}/upload"
+      ],
+      "status": "not-applicable",
+      "where": "",
+      "reason": "对方的演示数据导入通道，用于它的空库快速体验；组件的演示合同放在本地 samples/，不往对方库里灌数据。",
+      "verify": []
+    }
+  ]
+}

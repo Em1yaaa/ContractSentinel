@@ -1,0 +1,87 @@
+{
+    "dpi":  {
+                "autosense":  true,
+                "manual_scale":  1.0,
+                "manual_resolution":  null,
+                "manual_origin":  [
+                                      0,
+                                      0
+                                  ]
+            },
+    "monitor":  {
+                    "enabled":  true,
+                    "monitored_processes":  [
+                                                "wps.exe",
+                                                "et.exe",
+                                                "wpp.exe",
+                                                "wpspdf.exe",
+                                                "wpscloudsvr.exe",
+                                                "winword.exe",
+                                                "excel.exe",
+                                                "powerpnt.exe",
+                                                "msedge.exe",
+                                                "chrome.exe",
+                                                "firefox.exe",
+                                                "acrobat.exe",
+                                                "acrord32.exe",
+                                                "foxitpdfreader.exe",
+                                                "foxitreader.exe",
+                                                "sumatrapdf.exe"
+                                            ],
+                    "excluded_processes":  [
+                                               "photos.exe",
+                                               "Microsoft.Photos.exe",
+                                               "dllhost.exe"
+                                           ],
+                    "include_images":  true,
+                    "pause_on_password_field":  true,
+                    "poll_interval_ms":  400,
+                    "change_threshold":  0.02,
+                    "toolbar_band_ratio":  0.12,
+                    "toolbar_band_max_px":  280,
+                    "toolbar_band_min_px":  60
+                },
+    "analysis":  {
+                     "ocr_min_confidence":  0.4,
+                     "ocr_max_width":  1600,
+                     "ocr_intra_threads":  2,
+                     "vlm_enabled":  false,
+                     "vlm_base_url":  "",
+                     "vlm_model":  "",
+                     "vlm_send_crop_only":  true,
+                     "cache_enabled":  true
+                 },
+    "appearance":  {
+                       "high_contrast":  false,
+                       "show_status_chip":  true,
+                       "max_cards":  3,
+                       "animations":  true,
+                       "revision_color":  "#B42332",
+                       "revision_mode":  "cover",
+                       "exclude_from_capture":  true,
+                       "allow_capture":  true,
+                       "border_width":  1.0,
+                       "border_alpha":  222,
+                       "hover_alpha":  255,
+                       "hover_grace_ms":  368,
+                       "hover_pad_x":  12,
+                       "hover_pad_y":  14,
+                       "annotations_visible":  true,
+                       "keyword_marks":  false,
+                       "hover_cards":  true,
+                       "hide_hotkey":  "F8",
+                       "icon_pos":  [
+                                        2452,
+                                        213
+                                    ]
+                   },
+    "sync":  {
+                 "enabled":  false,
+                 "contractmind_base_url":  "http://127.0.0.1:8000/api/v1",
+                 "pull_rules":  true,
+                 "report_results":  false,
+                 "archive_contracts":  true,
+                 "contractmind_root":  ""
+             },
+    "version":  1
+}

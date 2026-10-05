@@ -1,0 +1,716 @@
+{
+  "version": "75ea70fafcf9228d",
+  "fetched_at": 1791103268.8697197,
+  "meta": {
+    "source": "contractmind",
+    "base_url": "http://127.0.0.1:8000/api/v1",
+    "rule_count": 19,
+    "standard_clause_count": 17,
+    "system_status": {
+      "backend": {
+        "status": "UP"
+      },
+      "database": {
+        "status": "CONNECTED",
+        "engine": "sqlite"
+      },
+      "llm": {
+        "status": "CONNECTED",
+        "provider": "mock",
+        "model": "mock-keyword-v1",
+        "capabilities": {
+          "supports_json": true,
+          "supports_vision": false,
+          "supports_streaming": false,
+          "supports_thinking": false,
+          "uses_max_completion_tokens": false,
+          "context_length": 32768
+        },
+        "mock": true,
+        "detail": "离线关键词演示，无网络调用"
+      },
+      "ocr": {
+        "status": "READY",
+        "configured": "rapid",
+        "active": "rapid",
+        "fallback": false,
+        "detail": "依赖可用；实际推理请运行 OCR 测试"
+      },
+      "vision": {
+        "status": "READY",
+        "provider": "none",
+        "cv": "READY",
+        "vlm": "DISABLED",
+        "detail": "OpenCV 候选检测已就绪；VLM 增强复核未启用"
+      },
+      "settings": {
+        "provider": "mock",
+        "model": "mock-keyword-v1",
+        "base_url": "offline",
+        "api_key_configured": false,
+        "mock_fallback": false,
+        "max_upload_size_mb": 30,
+        "max_image_upload_count": 50,
+        "max_image_batch_size_mb": 100,
+        "chunk_size": 6000,
+        "chunk_overlap": 300,
+        "vision_provider": "none",
+        "timezone": "Asia/Shanghai"
+      }
+    },
+    "standard_clauses": [
+      {
+        "code": "STD_PARTIES",
+        "name": "合同主体",
+        "contract_type": "ALL",
+        "clause_category": "主体",
+        "standard_text": "甲乙双方应列明完整名称、统一社会信用代码、有效地址和授权代表，并保证签约主体具有相应履约资格。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "甲方",
+          "乙方"
+        ],
+        "required": true,
+        "risk_level_if_missing": "HIGH",
+        "enabled": true,
+        "id": 1,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_PAYMENT",
+        "name": "付款约定",
+        "contract_type": "PURCHASE",
+        "clause_category": "付款",
+        "standard_text": "甲方应在验收合格并收到合法有效发票后30日内，以银行转账方式支付合同价款；逾期责任由双方书面约定。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "付款",
+          "支付"
+        ],
+        "required": true,
+        "risk_level_if_missing": "MEDIUM",
+        "enabled": true,
+        "id": 2,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_ACCEPTANCE",
+        "name": "验收程序",
+        "contract_type": "PURCHASE",
+        "clause_category": "验收",
+        "standard_text": "双方按照附件中明确的技术指标进行验收，甲方应在交付后10个工作日内书面反馈异议，乙方在合理期限内整改。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "验收"
+        ],
+        "required": true,
+        "risk_level_if_missing": "MEDIUM",
+        "enabled": true,
+        "id": 3,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_LIABILITY",
+        "name": "违约责任",
+        "contract_type": "ALL",
+        "clause_category": "责任",
+        "standard_text": "违约方应就其违约行为造成的可证明直接损失承担赔偿责任，双方按过错程度承担相应责任。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "违约",
+          "赔偿"
+        ],
+        "required": true,
+        "risk_level_if_missing": "HIGH",
+        "enabled": true,
+        "id": 4,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_CAP",
+        "name": "责任上限",
+        "contract_type": "ALL",
+        "clause_category": "责任",
+        "standard_text": "除故意、重大过失以及依法不得限制的责任外，任何一方的累计赔偿责任原则上不超过合同总金额。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "责任上限",
+          "累计赔偿",
+          "赔偿上限"
+        ],
+        "required": true,
+        "risk_level_if_missing": "MEDIUM",
+        "enabled": true,
+        "id": 5,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_DISPUTE",
+        "name": "争议解决",
+        "contract_type": "ALL",
+        "clause_category": "争议",
+        "standard_text": "因本合同产生的争议，双方应先友好协商；协商不成的，向合同履行地有管辖权的人民法院提起诉讼。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "争议解决",
+          "人民法院",
+          "仲裁委员会",
+          "诉讼"
+        ],
+        "required": true,
+        "risk_level_if_missing": "MEDIUM",
+        "enabled": true,
+        "id": 6,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_FORCE",
+        "name": "不可抗力",
+        "contract_type": "ALL",
+        "clause_category": "不可抗力",
+        "standard_text": "发生不可抗力时，受影响方应及时通知并提供证明，合理减损，双方协商延期、部分履行或解除合同。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "不可抗力"
+        ],
+        "required": true,
+        "risk_level_if_missing": "LOW",
+        "enabled": true,
+        "id": 7,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_CONFIDENTIAL",
+        "name": "保密义务",
+        "contract_type": "ALL",
+        "clause_category": "保密",
+        "standard_text": "双方对履约中获知且明确标识的非公开商业信息承担保密义务，为期三年；已公开、合法取得或依法必须披露的信息除外。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "保密"
+        ],
+        "required": true,
+        "risk_level_if_missing": "MEDIUM",
+        "enabled": true,
+        "id": 8,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_IP",
+        "name": "知识产权",
+        "contract_type": "OUTSOURCING",
+        "clause_category": "知识产权",
+        "standard_text": "双方各自已有知识产权仍归原权利人所有。新增成果的归属、使用许可及费用应在附件中另行明确约定。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "知识产权",
+          "著作权"
+        ],
+        "required": true,
+        "risk_level_if_missing": "HIGH",
+        "enabled": true,
+        "id": 9,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_DATA",
+        "name": "数据安全",
+        "contract_type": "OUTSOURCING",
+        "clause_category": "数据安全",
+        "standard_text": "受托方仅按合同目的处理数据，采取访问控制、最小权限与加密措施；发生安全事件及时通知委托方，服务终止后按约定返还或删除数据。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "数据安全",
+          "个人信息"
+        ],
+        "required": true,
+        "risk_level_if_missing": "HIGH",
+        "enabled": true,
+        "id": 10,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_CHANGE",
+        "name": "合同变更",
+        "contract_type": "ALL",
+        "clause_category": "权利义务",
+        "standard_text": "本合同的变更应由双方协商一致并以书面形式确认；单方通知不构成合同内容的变更。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "变更",
+          "修改"
+        ],
+        "required": false,
+        "risk_level_if_missing": "MEDIUM",
+        "enabled": true,
+        "id": 11,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_TERMINATION",
+        "name": "解除与交接",
+        "contract_type": "ALL",
+        "clause_category": "解除",
+        "standard_text": "一方严重违约且在书面催告后的合理期限内未补救，另一方可解除合同；双方应完成已履行部分结算及必要交接。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "解除",
+          "终止"
+        ],
+        "required": true,
+        "risk_level_if_missing": "MEDIUM",
+        "enabled": true,
+        "id": 12,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_DELIVERY",
+        "name": "交付安排",
+        "contract_type": "SALES",
+        "clause_category": "交付",
+        "standard_text": "双方应明确交付物、数量、质量、交付日期与地点，并约定运输及风险转移节点。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "交付",
+          "交货"
+        ],
+        "required": true,
+        "risk_level_if_missing": "MEDIUM",
+        "enabled": true,
+        "id": 13,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_EMPLOYMENT",
+        "name": "劳动报酬与工时",
+        "contract_type": "EMPLOYMENT",
+        "clause_category": "劳动",
+        "standard_text": "双方应明确工作岗位、工作地点、工时制度、工资标准和支付日期，并依法安排休息休假及缴纳社会保险。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "工资",
+          "劳动报酬",
+          "工时"
+        ],
+        "required": true,
+        "risk_level_if_missing": "HIGH",
+        "enabled": true,
+        "id": 14,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_NDA",
+        "name": "保密信息例外",
+        "contract_type": "NDA",
+        "clause_category": "保密",
+        "standard_text": "保密信息不包括已经公开的信息、接收方事先合法持有的信息、独立开发的信息以及依法从第三方合法取得的信息。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "公开信息",
+          "已经公开",
+          "合法取得"
+        ],
+        "required": true,
+        "risk_level_if_missing": "MEDIUM",
+        "enabled": true,
+        "id": 15,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_NOTICE",
+        "name": "通知送达",
+        "contract_type": "ALL",
+        "clause_category": "通知",
+        "standard_text": "双方应列明有效通知地址和电子邮箱，地址变更应及时书面通知。重要通知应保留送达记录。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "送达",
+          "通知地址"
+        ],
+        "required": false,
+        "risk_level_if_missing": "LOW",
+        "enabled": true,
+        "id": 16,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      },
+      {
+        "code": "STD_SIGN",
+        "name": "签署生效",
+        "contract_type": "ALL",
+        "clause_category": "签署",
+        "standard_text": "本合同经双方授权代表签字或按约定盖章后生效，并填写签署日期；签署人员的授权范围须经核实。",
+        "description": "合成企业标准模板，正式使用前请由法务定制。",
+        "keywords": [
+          "签字",
+          "盖章",
+          "签署日期"
+        ],
+        "required": true,
+        "risk_level_if_missing": "MEDIUM",
+        "enabled": true,
+        "id": 17,
+        "created_at": "2026-10-04T16:09:32+08:00",
+        "updated_at": "2026-10-04T16:09:32+08:00"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "code": "UNLIMITED_LIABILITY",
+      "name": "无限责任",
+      "category": "责任",
+      "default_level": "HIGH",
+      "keywords": [
+        "无限责任",
+        "无限连带责任",
+        "不设上限"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "约定可证明的直接损失及合理责任上限，并明确法定例外。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "UNLIMITED_LIABILITY",
+      "risk_name": "无限责任",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "EXCESSIVE_LIQUIDATED_DAMAGES",
+      "name": "固定违约金比例过高",
+      "category": "违约",
+      "default_level": "HIGH",
+      "keywords": [],
+      "regex_pattern": "违约金[^。\\n]{0,30}?(?:[3-9]\\d|1\\d{2})\\s*[%％]",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "结合可预见损失、违约情形及合同金额设置合理的违约金计算方式和调整机制。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "EXCESSIVE_LIQUIDATED_DAMAGES",
+      "risk_name": "固定违约金比例过高",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "UNILATERAL_TERMINATION",
+      "name": "单方解除权",
+      "category": "解除",
+      "default_level": "HIGH",
+      "keywords": [
+        "单方解除",
+        "随时解除",
+        "任意解除"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "明确解除事由、通知期限及双方对等的解除权。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "UNILATERAL_TERMINATION",
+      "risk_name": "单方解除权缺少合理边界",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "AUTO_RENEWAL",
+      "name": "自动续约通知不足",
+      "category": "期限",
+      "default_level": "MEDIUM",
+      "keywords": [
+        "自动续约",
+        "自动续期"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "明确续约通知和退出机制，要求续约前书面确认。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "",
+      "risk_name": "",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "UNFAIR_PAYMENT",
+      "name": "付款条件受单方控制",
+      "category": "付款",
+      "default_level": "HIGH",
+      "keywords": [
+        "收到第三方付款后",
+        "甲方资金到位后",
+        "无须支付"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "设定独立于第三方付款的支付期限与逾期责任。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "",
+      "risk_name": "",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "LONG_PAYMENT_TERM",
+      "name": "付款周期过长",
+      "category": "付款",
+      "default_level": "MEDIUM",
+      "keywords": [],
+      "regex_pattern": "(?:付款|支付|验收|发票)[^。\\n]{0,40}?(?:9\\d|[1-9]\\d{2,})\\s*(?:日|天)",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "结合交付、验收、开票节点协商明确合理付款期限，并设置逾期责任。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "LONG_PAYMENT_TERM",
+      "risk_name": "付款周期过长",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "SUBJECTIVE_ACCEPTANCE",
+      "name": "验收标准由甲方主观决定",
+      "category": "验收",
+      "default_level": "MEDIUM",
+      "keywords": [
+        "甲方满意为准",
+        "自行决定验收",
+        "验收标准另行确定"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "在附件中明确验收指标、期限及异议处理流程。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "SUBJECTIVE_ACCEPTANCE",
+      "risk_name": "验收标准由甲方主观决定",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "OVERBROAD_IP_OWNERSHIP",
+      "name": "知识产权归属范围过宽",
+      "category": "知识产权",
+      "default_level": "HIGH",
+      "keywords": [
+        "全部归甲方",
+        "知识产权另行协商"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "区分双方背景知识产权与履约新增成果，并明确转让、许可、使用范围和费用。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "OVERBROAD_IP_OWNERSHIP",
+      "risk_name": "知识产权归属范围过宽",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "OVERBROAD_CONFIDENTIALITY",
+      "name": "保密范围、期限与例外边界过宽",
+      "category": "保密",
+      "default_level": "MEDIUM",
+      "keywords": [
+        "所有信息永久保密",
+        "任何信息均应永久"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "明确保密范围、期限、已公开信息例外及依法披露规则。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "OVERBROAD_CONFIDENTIALITY",
+      "risk_name": "保密范围、期限与例外边界过宽",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "UNFAVORABLE_JURISDICTION",
+      "name": "管辖成本需核查",
+      "category": "争议",
+      "default_level": "MEDIUM",
+      "keywords": [
+        "甲方指定的境外法院",
+        "甲方单方指定"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "协商有实际联系且合理的法院或明确仲裁机构。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "",
+      "risk_name": "",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "MISSING_DISPUTE_RESOLUTION",
+      "name": "争议解决条款待补充",
+      "category": "争议",
+      "default_level": "MEDIUM",
+      "keywords": [],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "补充争议解决程序及明确的法院或仲裁机构。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "",
+      "risk_name": "",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "MISSING_FORCE_MAJEURE",
+      "name": "不可抗力条款待补充",
+      "category": "不可抗力",
+      "default_level": "LOW",
+      "keywords": [],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "补充通知、举证、减损及合同解除机制。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "",
+      "risk_name": "",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "ASYMMETRIC_LIABILITY",
+      "name": "双方赔偿责任不对等",
+      "category": "责任",
+      "default_level": "HIGH",
+      "keywords": [
+        "甲方不承担任何责任",
+        "乙方承担全部损失"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "按双方过错与实际损失合理分配赔偿责任。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "ASYMMETRIC_LIABILITY",
+      "risk_name": "双方赔偿责任不对等",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "UNILATERAL_MODIFICATION",
+      "name": "单方修改权且相对方无异议权",
+      "category": "权利义务",
+      "default_level": "HIGH",
+      "keywords": [
+        "单方修改",
+        "单方变更价格"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "合同变更须经双方书面协商一致。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "UNILATERAL_MODIFICATION",
+      "risk_name": "单方修改权且相对方无异议权",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "MISSING_LIABILITY_CAP",
+      "name": "责任上限待补充",
+      "category": "责任",
+      "default_level": "MEDIUM",
+      "keywords": [],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "明确累计责任上限、适用范围及法定例外。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "",
+      "risk_name": "",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "RIGHTS_OBLIGATIONS_IMBALANCE",
+      "name": "权利义务失衡",
+      "category": "权利义务",
+      "default_level": "MEDIUM",
+      "keywords": [
+        "最终解释权归甲方",
+        "乙方无权提出异议"
+      ],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "删除单方解释权，保留双方异议与救济渠道。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "RIGHTS_OBLIGATIONS_IMBALANCE",
+      "risk_name": "整体权利义务失衡",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "MISSING_PARTY",
+      "name": "主体信息缺失",
+      "category": "主体",
+      "default_level": "HIGH",
+      "keywords": [],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "补充双方完整名称、统一社会信用代码及联系人。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "",
+      "risk_name": "",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "AMOUNT_CONFLICT",
+      "name": "合同金额表述冲突",
+      "category": "金额",
+      "default_level": "HIGH",
+      "keywords": [],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "核对正文与附件合同总金额，统一金额及币种。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "",
+      "risk_name": "",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    },
+    {
+      "code": "DATE_LOGIC",
+      "name": "履行日期逻辑异常",
+      "category": "期限",
+      "default_level": "MEDIUM",
+      "keywords": [],
+      "regex_pattern": "",
+      "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
+      "suggestion_template": "核对开始、结束与签署日期，说明追溯生效安排。",
+      "applicable_contract_types": [],
+      "enabled": true,
+      "risk_type": "",
+      "risk_name": "",
+      "applicable_processes": [],
+      "origin": "contractmind"
+    }
+  ]
+}
