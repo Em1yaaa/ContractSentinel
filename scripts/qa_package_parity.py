@@ -114,17 +114,25 @@ def probe(root: Path) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="交付包一致性对照")
-    ap.add_argument("--other", required=True, help="交付包目录")
+    ap.add_argument("--other", required=True, help="交付包目录（解压后的）")
+    ap.add_argument("--pristine", default=None,
+                    help="未运行过的干净交付树（默认用 --other）；用来断言「不含凭据/日志/编译缓存」")
     args = ap.parse_args()
     other = Path(args.other).resolve()
     if not other.is_dir():
         print(f"{NO} 目录不存在：{other}")
+        return 1
+    pristine_dir = Path(args.pristine).resolve() if args.pristine else None
+    if pristine_dir is not None and not pristine_dir.is_dir():
+        print(f"{NO} 干净交付树不存在：{pristine_dir}")
         return 1
 
     print("=" * 72)
     print("交付包一致性对照")
     print(f"  本机：{ROOT}")
     print(f"  对方：{other}")
+    if pristine_dir is not None:
+        print(f"  干净树：{pristine_dir}")
     print("=" * 72)
     mine, theirs = probe(ROOT), probe(other)
 
@@ -163,27 +171,43 @@ def main() -> int:
     check("⑤ 每份样例的结论逐条一致", not bad,
           f"{len(names_a & names_b)} 份、共 {total} 条" + ("" if not bad else f"；不一致：{bad}"))
 
-    # ⑥ 交付包里没有个人数据（.venv 与 __pycache__ 是对方自己装/跑出来的，不算）
-    got = sorted(p.name for p in (other / "storage").iterdir()) if (other / "storage").is_dir() else []
+    # ⑥ 交付内容：四份必要文件必须在；（"不多不少"只在干净树上下断言——
+    # 对方跑过自检/组件之后，storage 里出现合同库、决策库、qa 产物都是正常的）
     expect = ["contractmind_standards.json", "contractmind_taxonomy.json",
               "rules_snapshot.json", "settings.json"]
-    check("⑥ storage 只含四份必要文件", got == expect, "、".join(got))
-    junk = []
-    for p in other.rglob("*"):
+    got = sorted(p.name for p in (other / "storage").iterdir()) if (other / "storage").is_dir() else []
+    missing = [f for f in expect if f not in got]
+    runtime_marks = ("qa", "doc_library.db", "decisions.db", "analysis_cache.db", "last_contract.json")
+    used = any((other / "storage" / m).exists() for m in runtime_marks) or any(
+        p.name.endswith("_selftest.json") for p in (other / "storage").glob("*"))
+    pristine = pristine_dir or other
+    p_got = sorted(p.name for p in (pristine / "storage").iterdir()) if (pristine / "storage").is_dir() else []
+    if used:
+        check("⑥ storage 含四份必要文件（副本已运行过，跳过「仅四份」断言）",
+              not missing, f"缺：{missing}" if missing else "、".join(got))
+    else:
+        check("⑥ storage 只含四份必要文件", p_got == expect, "、".join(p_got))
+
+    banned = []
+    for p in pristine.rglob("*"):
         if not p.is_file():
             continue
-        parts = p.relative_to(other).parts
+        parts = p.relative_to(pristine).parts
         if ".venv" in parts or "__pycache__" in parts:
             continue
-        if p.suffix.lower() in {".db", ".db-wal", ".db-shm", ".pyc", ".log"} or p.name == "contractmind_session.bin":
-            junk.append(str(p.relative_to(other)))
-    check("⑥ 无数据库/凭据/日志", not junk, "、".join(junk) if junk else "干净")
+        if p.suffix.lower() in {".pyc", ".log"} or p.name == "contractmind_session.bin":
+            banned.append(str(p.relative_to(pristine)))
+    check("⑥b 干净交付树内无凭据 / 无日志 / 无编译缓存", not banned,
+          "、".join(banned[:6]) if banned else f"干净（检查 {pristine.name}）")
 
-    # ⑦ 无写死本机路径（审计器自己必然包含这些模式字面量，按文件豁免）
+    # ⑦ 无写死本机路径（审计器自己必然包含这些模式字面量，按文件豁免；.venv 是对方自己的）
     self_exempt = {"scripts/make_package.py", "scripts/qa_package_parity.py"}
     hits = []
-    for p in other.rglob("*.py"):
-        rel = str(p.relative_to(other)).replace("\\", "/")
+    for p in pristine.rglob("*.py"):
+        parts = p.relative_to(pristine).parts
+        if ".venv" in parts or "__pycache__" in parts:
+            continue
+        rel = str(p.relative_to(pristine)).replace("\\", "/")
         if rel in self_exempt:
             continue
         text = p.read_text(encoding="utf-8", errors="replace")

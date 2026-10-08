@@ -60,14 +60,19 @@ def main() -> int:
     checks: list[tuple[str, bool, str]] = []
     h_base = win._card_height(base)
     h_ref = win._card_height(with_ref)
-    checks.append(("无参考条文不加高", h_base == win.EXPANDED_HEIGHT, f"{h_base} == {win.EXPANDED_HEIGHT}"))
-    checks.append(("有参考条文加高", h_ref == win.EXPANDED_HEIGHT + win.REFERENCE_BLOCK_HEIGHT,
-                   f"{h_ref} == {win.EXPANDED_HEIGHT}+{win.REFERENCE_BLOCK_HEIGHT}"))
+    # 高度现在是按内容量出来的（见 overlay._card_rows）：没有参考条文就不加这一块，
+    # 有就变高。所以断言"增量"而不是"等于某个常数"。
+    checks.append(("无参考条文时不含这一块",
+                   h_base == win._card_height(Hit(hit_id="a", rect=(40, 40, 300, 30), level="HIGH",
+                                                  risk_type="X", risk_name="无限责任", evidence="乙方承担全部赔偿责任",
+                                                  reason="责任不设上限", suggestion="建议约定累计赔偿上限",
+                                                  expanded=True)), f"{h_base}"))
+    checks.append(("有参考条文会变高", h_ref > h_base, f"{h_ref} > {h_base}"))
     checks.append(("收起时不加高", win._card_height(Hit(hit_id="c", rect=(0, 0, 10, 10), level="LOW",
                                                    risk_type="X", reference_text="x", expanded=False))
-                   == win.CARD_MIN_HEIGHT, "收起高度"))
+                   == win.CARD_MIN_HEIGHT_NO_FEEDBACK, "收起高度"))
 
-    # 真的画一遍：不带参考 / 带参考，各自统计下半部分墨量
+    # 真的画一遍：不带参考 / 带参考，各自统计墨量（带参考的那张墨一定更多）
     def render(hit: Hit) -> tuple[QImage, int]:
         w, h = win.CARD_WIDTH, win._card_height(hit)
         img = QImage(w, h, QImage.Format_ARGB32)
@@ -77,8 +82,7 @@ def main() -> int:
             win._draw_card(p, hit, LEVEL_STYLES.get(hit.level, LEVEL_STYLES["MEDIUM"]), (0, 0, w, h))
         finally:
             p.end()
-        lower = img.copy(QRect(0, win.EXPANDED_HEIGHT - 40, w, h - (win.EXPANDED_HEIGHT - 40)))
-        return img, ink(lower)
+        return img, ink(img)
 
     try:
         img_a, ink_a = render(base)

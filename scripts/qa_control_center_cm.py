@@ -145,6 +145,7 @@ def main() -> int:
     center._cm_status_timer.stop()                 # 关掉 15 秒轮询，测试要确定性
     fake = FakeSync()
     center.cm_sync = fake
+    center.panel.tabs.setCurrentIndex(1)
     center.panel.show()
     app.processEvents()
 

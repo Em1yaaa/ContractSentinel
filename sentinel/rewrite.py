@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import config
 
-WORD_PROG_IDS = ("KWPS.Application", "Word.Application")
+WORD_PROG_IDS = ("KWPS.Application", "Word.Application", "WPS.Application", "kwps.Application")
 WD_COLOR_RED = 255
 WD_FIND_CONTINUE = 1
 DOCX_EXT = ".docx"
@@ -106,13 +106,33 @@ class WordComRewriter:
         self.last_error = ""
 
     def attach(self):
+        """附着到已打开的 WPS/Word 实例。
+
+        **必须先 CoInitialize**：组件跑在 Qt 主线程里，那个线程默认没有初始化 COM，
+        于是 `GetActiveObject` 直接抛 com_error（实测报错就是
+        "无法连接文档应用（Word.Application: com_error）"，而同样的调用在普通脚本里是好的
+        —— 因为 win32com 在非 Qt 线程里会自己初始化 COM）。CoInitialize 是幂等的，
+        重复调用只会加计数，不会有害。
+        """
+        try:
+            import pythoncom
+
+            pythoncom.CoInitialize()
+        except Exception:
+            pass                                  # 已经初始化 / pythoncom 不可用：照旧往下试
         import win32com.client
 
+        errors = []
         for prog_id in self.prog_ids:
             try:
-                return win32com.client.GetActiveObject(prog_id)
+                app = win32com.client.GetActiveObject(prog_id)
+                self.last_error = ""
+                return app
             except Exception as exc:
-                self.last_error = f"{prog_id}: {type(exc).__name__}"
+                hres = getattr(exc, "hresult", None)
+                errors.append(f"{prog_id}: {type(exc).__name__}"
+                              + (f"(0x{hres & 0xFFFFFFFF:08X})" if isinstance(hres, int) else ""))
+        self.last_error = "；".join(errors)
         return None
 
     def apply(self, edits: list[RevisionEdit], save: bool = True, backup: bool = True) -> RewriteResult:

@@ -143,6 +143,61 @@ def _item_grams(item: StandardClause) -> set[str]:
     return _grams(text)
 
 
+def references_for(risk_type: str = "", risk_name: str = "", marks: list[str] | None = None,
+                   clause_text: str = "", contract_type: str = "",
+                   signals: list[str] | None = None, limit: int = 3) -> list[tuple[str, str, str]]:
+    """和 `reference_for` 同一套打分，但返回**前 limit 条**不同的参考条文（给方案列表用）。
+
+    为什么要多条：用户要求"方案至少 2~3 个"。同一类风险在标准条款库里往往有多条可选
+    （例如付款约定就有若干写法），全部返回比只给一条更有用；仍然是"宁缺勿错"，
+    没有锚点命中的条文一律不给。
+    """
+    items = load_index()
+    if not items or limit <= 0:
+        return []
+    terms = list(dict.fromkeys([*(marks or []), *(signals or [])]))
+    blob = f"{risk_name or ''}{''.join(terms)}"
+    marks_blob = "".join(terms)
+    if not blob:
+        return []
+    query = _grams(" ".join([risk_name or "", " ".join(terms)]))
+    clause_grams = _grams(clause_text, 600) if clause_text else set()
+    scored: list[tuple[float, StandardClause]] = []
+    for item in items:
+        if contract_type and item.contract_type not in ("ALL", contract_type):
+            continue
+        term_score = 0.0
+        for term, weight, marks_only in _anchors(item):
+            haystack = marks_blob if marks_only else blob
+            if term and term in haystack:
+                term_score = max(term_score, weight * min(1.0, len(term) / 4.0))
+        if term_score <= 0.0:
+            continue
+        scored.append((0.72 * term_score + 0.28 * _dice(query, _item_grams(item)), item))
+    if not scored:
+        return []
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    if clause_grams:
+        top = scored[0][0]
+        near = [pair for pair in scored if pair[0] >= top - TIE_MARGIN]
+        far = [pair for pair in scored if pair[0] < top - TIE_MARGIN]
+        near.sort(key=lambda pair: _dice(clause_grams, _grams(pair[1].standard_text)), reverse=True)
+        scored = near + far
+    out: list[tuple[str, str, str]] = []
+    seen: set[str] = set()
+    for score, item in scored:
+        if score < MIN_SCORE:
+            break
+        key = (item.standard_text or "").strip()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append((item.name, item.standard_text, item.code))
+        if len(out) >= limit:
+            break
+    return out
+
+
 def reference_for(risk_type: str = "", risk_name: str = "", marks: list[str] | None = None,
                   clause_text: str = "", contract_type: str = "",
                   signals: list[str] | None = None) -> tuple[str, str, str] | None:

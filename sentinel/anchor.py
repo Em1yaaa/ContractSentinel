@@ -64,8 +64,13 @@ def _estimate_shift_1d(prev_vec: np.ndarray, new_vec: np.ndarray, max_steps: int
     b_full = new_vec - new_vec.mean()
     # 这一轴完全没有结构（纯色/纯横带）：它提供不了任何位移信息，
     # 返回"0 位移 + 满分"——不能因此判成"对不上"，否则整轴判定会被拖垮。
-    if float(np.abs(a_full).max()) < 1e-6 or float(np.abs(b_full).max()) < 1e-6:
+    # float32 均值会带来约 1e-5 的舍入差异，这不是可见的纹理结构。
+    a_flat = float(np.abs(a_full).max()) < 1e-3
+    b_flat = float(np.abs(b_full).max()) < 1e-3
+    if a_flat and b_flat:
         return 0.0, 1.0
+    if a_flat != b_flat:
+        return 0.0, 0.0  # 正文结构消失或新出现，不能沿用旧锚点
     denom_a = float(np.sqrt((a_full**2).sum())) or 1.0
     best_shift, best_score = 0.0, -1.0
     for shift in range(-max_steps, max_steps + 1):

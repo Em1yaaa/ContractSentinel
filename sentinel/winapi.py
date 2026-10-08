@@ -444,6 +444,44 @@ class CpuSampler:
 _single_instance_handles: list[int] = []
 
 
+class PanelWakeup:
+    """A second launch opens the existing panel without starting another OCR loop."""
+    name = "Local\\ContractSentinelOpenPanel"
+
+    @staticmethod
+    def _bind():
+        kernel32.CreateEventW.restype = wt.HANDLE
+        kernel32.CreateEventW.argtypes = [ctypes.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR]
+        kernel32.OpenEventW.restype = wt.HANDLE
+        kernel32.OpenEventW.argtypes = [wt.DWORD, wt.BOOL, wt.LPCWSTR]
+        kernel32.SetEvent.argtypes = [wt.HANDLE]
+        kernel32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+        kernel32.CloseHandle.argtypes = [wt.HANDLE]
+
+    def __init__(self):
+        self._bind()
+        self.handle = kernel32.CreateEventW(None, False, False, self.name)
+
+    def consume(self):
+        return bool(self.handle and kernel32.WaitForSingleObject(self.handle, 0) == 0)
+
+    @classmethod
+    def request(cls):
+        cls._bind()
+        handle = kernel32.OpenEventW(0x0002, False, cls.name)
+        if handle:
+            try:
+                return bool(kernel32.SetEvent(handle))
+            finally:
+                kernel32.CloseHandle(handle)
+        return False
+
+    def close(self):
+        if self.handle:
+            kernel32.CloseHandle(self.handle)
+            self.handle = None
+
+
 def acquire_single_instance(name: str = "ContractSentinelOverlay") -> bool:
     """占用一个命名互斥体；返回 False 表示**已经有一个实例在跑**。
 

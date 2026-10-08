@@ -72,6 +72,11 @@ def text_fingerprint(text: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
 
 
+def is_empty_document(ref: DocumentRef | None) -> bool:
+    """Only a successful COM read of empty text proves a document is empty."""
+    return bool(ref is not None and ref.source == "com" and not (ref.text or "").strip())
+
+
 class DocumentResolver:
     """按窗口解析文档；带 TTL 缓存，避免每次分析都跨进程调 COM。"""
 

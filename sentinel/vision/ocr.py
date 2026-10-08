@@ -10,6 +10,7 @@ VLM 负责"看懂意思"，OCR 负责"框在哪"（docs/02 §4.3）。
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
+import threading
 from typing import Iterable
 
 from ..capture import Frame
@@ -66,6 +67,7 @@ class OcrResult:
 _engine = None
 _engine_error: str | None = None
 _engine_lock = None
+_inference_lock = threading.Lock()
 # 本机实测（6 逻辑核、整机负载 75%）：onnxruntime 默认开满线程会让 OCR 从
 # ~1.14s 恶化到 ~3.40s（互相抢核）。因此默认只用 2 个 intra-op 线程。
 DEFAULT_INTRA_THREADS = 2
@@ -138,7 +140,10 @@ def recognize(frame: Frame, min_confidence: float = 0.35) -> OcrResult:
     start = time.perf_counter()
     engine = _get_engine()
     img = _frame_to_ndarray(frame)
-    raw, _elapse = engine(img)
+    # RapidOCR keeps preprocessing state on its singleton. Startup warmup and
+    # live recognition must not race or oversubscribe the configured CPU budget.
+    with _inference_lock:
+        raw, _elapse = engine(img)
     lines: list[TextLine] = []
     if raw:
         for item in raw:

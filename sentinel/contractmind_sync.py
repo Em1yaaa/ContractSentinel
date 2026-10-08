@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import config, paths, rules as rules_mod, taxonomy
+from . import config, paths, rules as rules_mod, syspage, taxonomy
 from .contractmind import ContractMindClient, ContractMindConfig, ContractMindError
 from .decisions import DecisionStore
 
@@ -278,6 +278,7 @@ class ContractMindSync:
         try:
             token = self.client.login(username, password)
             self.logged_in = True
+            self.username = username.strip()
             self._status_cache = None
             # 用 DPAPI 加密保存 token（**不保存密码**），这样重启组件不必重新登录——
             # 「打开合同即自动归档」要无人值守，重启就掉登录等于该功能不存在。
@@ -288,7 +289,8 @@ class ContractMindSync:
                     self.session_saved = True
             except Exception:
                 pass
-            return True, "登录成功（已记住登录，重启后自动恢复）"
+            return True, ("登录成功（已记住登录，重启后自动恢复）" if self.session_saved
+                          else "登录成功（仅本次会话；令牌未能保存）")
         except Exception as exc:
             return False, f"{type(exc).__name__}: {exc}"
 
@@ -516,6 +518,11 @@ class ContractMindSync:
             if not isinstance(risk, dict):
                 continue
             rtype = str(risk.get("risk_type") or "")
+            conf = risk.get("confidence")
+            try:
+                conf_f = float(conf) if conf is not None else 0.0
+            except (TypeError, ValueError):
+                conf_f = 0.0
             out.append({
                 "id": risk.get("id") or risk.get("risk_id"),
                 "kind": "risk",
@@ -527,6 +534,21 @@ class ContractMindSync:
                 "evidence": str(risk.get("evidence") or ""),
                 "reason": str(risk.get("reason") or ""),
                 "suggestion": str(risk.get("suggestion") or ""),
+                # 注意：`suggestion` 是**修改方向**（指路）；`suggested_clause` 才是可直接替换的条款
+                # （规则评审时两者内容相同，模型评审时 suggested_clause 是完整条款）
+                "suggested_clause": str(risk.get("suggested_clause") or ""),
+                # ── 卡片上要显示的、对方"风险条目"里本来就有的信息 ──────────────
+                "page_number": int(risk.get("page_number") or 0),
+                "potential_impact": str(risk.get("potential_impact") or ""),
+                "confidence": conf_f,
+                "category": str(risk.get("category") or ""),
+                "original_clause": str(risk.get("original_clause") or ""),
+                "matched_rule": str(risk.get("matched_rule") or ""),
+                "source": str(risk.get("source") or ""),
+                "provider": str(risk.get("provider") or ""),
+                "model": str(risk.get("model") or ""),
+                "review_version": risk.get("review_version"),
+                "contract_id": risk.get("contract_id") or contract_id,
             })
         return out
 
@@ -714,6 +736,195 @@ class ContractMindSync:
         contract_status, task_status = ContractMindSync.review_state(status_body)
         return (contract_status == "FAILED") or (task_status == "FAILED")
 
+    def contract_clauses(self, contract_id: int) -> list[dict]:
+        """某份合同解析后的条款（对方「合同原文」栏的内容）。"""
+        if not contract_id:
+            return []
+        try:
+            return self.client.contract_clauses(int(contract_id))
+        except Exception:
+            return []
+
+    def clause_corpus(self, refresh: bool = False, ttl_s: float = 600.0) -> dict[int, str]:
+        """{合同号: 该合同所有条款文本}，用于"屏幕上这份是后台哪一号合同"的比对。
+
+        按 TTL 缓存：清单变化不频繁，没必要每轮都拉。任何异常都退化成"用上次的缓存/空"，
+        绝不让它影响框选主功能。
+        """
+        now = time.time()
+        cached = getattr(self, "_corpus_cache", None)
+        if (not refresh and cached is not None
+                and now - cached.get("at", 0.0) <= ttl_s
+                and cached.get("corpus")):
+            return cached["corpus"]
+        corpus: dict[int, str] = {}
+        try:
+            rows = self.contracts_overview()
+            for row in rows:
+                cid = row.get("id")
+                if not cid:
+                    continue
+                texts = []
+                for c in self.contract_clauses(int(cid)):
+                    if not isinstance(c, dict):
+                        continue
+                    for key in ("text", "content", "clause_text", "original_text", "body"):
+                        val = c.get(key)
+                        if isinstance(val, str) and val.strip():
+                            texts.append(val.strip())
+                            break
+                if texts:
+                    corpus[int(cid)] = "\n".join(texts)
+        except Exception:
+            corpus = {}
+        if corpus:
+            self._corpus_cache = {"at": now, "corpus": corpus}
+            return corpus
+        return (cached or {}).get("corpus") or {}
+
+    def match_contract_by_text(self, text: str, min_score: float = 0.45):
+        """屏幕上这段原文对应后台哪一号合同？返回 (合同号|None, 分数, 说明)。"""
+        try:
+            # 后端不可达时别去发请求：宁可这一轮用本地结论，也不让挂死的后端拖住分析线程
+            if not self.status().reachable:
+                return None, 0.0, "ContractMind 后端不可达（本轮用本地结论）"
+        except Exception:
+            pass
+        corpus = self.clause_corpus()
+        if not corpus:
+            return None, 0.0, "拿不到后台条款文本（未登录/后端不可达）"
+        cid, score = syspage.match_contract(text, corpus, min_score=min_score)
+        if cid is None:
+            return None, score, f"与 {len(corpus)} 份合同都比过，最高相似度 {score:.2f}（未达阈值）"
+        return cid, score, f"与合同 #{cid} 相似度 {score:.2f}"
+
+    def findings_for_contract(self, contract_id: int, evidence_only: bool = True) -> list | None:
+        """把某份合同的后台结论转成可直接框选的 DocFinding（不落库）。"""
+        from .docscan import DocFinding
+
+        # 不可用/尚未审核与“完成审核且无风险”必须区分。前者返回 None，
+        # 让文档扫描继续使用本地结论，不能用一个空清单抹掉所有本地标注。
+        if not self.logged_in:
+            return None
+        try:
+            state = self.client.review_status(int(contract_id))
+            contract_state, task_state = self.review_state(state)
+            if contract_state != "COMPLETED" and task_state not in ("COMPLETED", "SUCCESS", "DONE"):
+                return None
+            risks = self.client.contract_risks(int(contract_id))
+        except Exception:
+            return None
+        out = []
+        for i, r in enumerate(risks):
+            f = DocFinding.from_remote_risk(r, int(contract_id), i)
+            if evidence_only and not (f.evidence or "").strip():
+                continue
+            out.append(f)
+        return out
+
+    # ------------------------------------------------ 卡片上的"正确/误报/修正"与"询问 AI"
+    def send_risk_feedback(self, risk_id: int, is_correct: bool, *, risk_name: str = "",
+                           reason: str = "", corrected_risk_level: str = "",
+                           comment: str = "") -> tuple[bool, str]:
+        """单条风险的反馈（组件卡片上的三个按钮走这里）。
+
+        与 `push_feedback()` **共用同一份 payload 实现**（`feedback_payload`）：
+        字段名、长度上限、等级规范化都只有一处，不会出现"卡片发的和面板发的不一样"。
+        """
+        if not risk_id:
+            return False, "这条不是 ContractMind 的结论，无法回传"
+        if not self.logged_in:
+            return False, "未登录（需要 ContractMind 账号）"
+        from types import SimpleNamespace
+
+        pseudo = SimpleNamespace(
+            action="accept" if is_correct else "reject",
+            risk_name=risk_name,
+            reason=reason,
+            corrected_risk_level=corrected_risk_level or None,
+        )
+        body = feedback_payload(pseudo)
+        if comment:
+            body["comment"] = f"{comment}｜{body.get('comment', '')}"[:CM_COMMENT_MAX]
+        try:
+            self.client.post_feedback(int(risk_id), body)
+            self._status_cache = None
+            return True, ("已回传：判断正确" if is_correct else "已回传：误报")
+        except Exception as exc:
+            return False, f"回传失败：{type(exc).__name__}: {exc}"
+
+    def chat_session_for(self, contract_id: int) -> int:
+        """取该合同的 AI 助手会话（没有就建一个），按合同缓存。"""
+        cached = getattr(self, "_chat_sessions", None)
+        if cached is None:
+            cached = self._chat_sessions = {}
+        if contract_id in cached:
+            return int(cached[contract_id])
+        sessions = self.client.get(f"contracts/{contract_id}/chat/sessions")
+        rows = sessions if isinstance(sessions, list) else ((sessions or {}).get("items") or [])
+        sid = 0
+        for row in rows:
+            if isinstance(row, dict) and (row.get("id") or row.get("session_id")):
+                sid = int(row.get("id") or row.get("session_id"))
+                break
+        if not sid:
+            created = self.client.post(f"contracts/{contract_id}/chat/sessions")
+            if isinstance(created, dict):
+                sid = int(created.get("id") or created.get("session_id") or 0)
+        if sid:
+            cached[contract_id] = sid
+        return sid
+
+    def ask_for_clause(self, contract_id: int, risk_name: str, direction: str,
+                       original_clause: str = "", evidence: str = "",
+                       extra: str = "") -> tuple[bool, str, str]:
+        """按 ContractMind 给的**修改方向**，请 AI 把原条款改写成可直接替换的条款正文。
+
+        用户的明确要求："修改的内容按照 ContractMind 给的建议方向写"——所以这里把
+        「修改方向 + 原条款」一起交给它，并要求**只输出条款正文**（不要解释、不要 Markdown）。
+        返回 (ok, 回答全文, 建议条款)。
+        """
+        q = ("请按下面的【修改方向】，把【原条款】改写成一条可直接替换进合同的法律条款正文。\n\n"
+             f"【修改方向】{direction or '（未给出，请按常见商业惯例稳妥改写）'}\n"
+             f"【原条款】{original_clause or evidence or '（无）'}\n\n"
+             "要求：只输出条款正文本身；不要解释、不要编号、不要 Markdown 标题；"
+             "保持书面合同语体；长度与原条款相当；把修改方向里提到的每一点都落实进去。"
+             + (f"\n补充要求：{extra}" if extra else ""))
+        return self.ask_about_risk(contract_id, risk_name, evidence, question=q)
+
+    def ask_about_risk(self, contract_id: int, risk_name: str, evidence: str = "",
+                       question: str = "") -> tuple[bool, str, str]:
+        """就某条风险问 ContractMind 的 AI 助手，返回 (ok, 回答, 建议条款)。
+
+        对方的回答里除了 `content` 还带一个 `revision.suggested_clause`（可直接落进合同），
+        那个就是组件卡片上的第 3 个「建议修改方案」。
+        """
+        if not contract_id:
+            return False, "这条没有关联的合同，无法提问", ""
+        if not self.logged_in:
+            return False, "未登录（需要 ContractMind 账号）", ""
+        try:
+            sid = self.chat_session_for(int(contract_id))
+            if not sid:
+                return False, "没能建立 AI 助手会话", ""
+            q = question or (f"这条风险「{risk_name}」为什么这样判定？依据是什么？"
+                             f"原文：{evidence[:120]}。请给出可执行的修改建议。")
+            data = self.client.post(f"chat/sessions/{sid}/messages", json_body={"content": q[:4000]})
+            if isinstance(data, dict):
+                content = str(data.get("content") or "")
+                cites = data.get("citations") or []
+                revision = data.get("revision") or {}
+                clause = ""
+                if isinstance(revision, dict):
+                    clause = str(revision.get("suggested_clause") or "").strip()
+                if content:
+                    return (True,
+                            content + (f"（引用：{'、'.join(map(str, cites))}）" if cites else ""),
+                            clause)
+            return False, "助手没有返回内容", ""
+        except Exception as exc:
+            return False, f"提问失败：{type(exc).__name__}: {exc}", ""
+
     def fetch_and_store_risks(self, contract_id: int, fingerprint: str, title: str = "") -> int:
         """把对方评审出来的风险清单按**文档指纹**存进合同库，供屏幕上按原文定位框选。
 
@@ -725,18 +936,18 @@ class ContractMindSync:
         返回存入的条数；任何异常都不抛（拿不到就维持本地结论）。
         """
         if not contract_id or not fingerprint:
-            return 0
+            return -1
         try:
-            from .docscan import DocFinding, FindingLibrary
+            from .docscan import FindingLibrary
 
-            risks = self.contract_risks(int(contract_id), limit=200)
-            findings = [DocFinding.from_remote_risk(r, int(contract_id), i)
-                        for i, r in enumerate(risks)]
-            findings = [f for f in findings if (f.evidence or "").strip()]
-            FindingLibrary().put_remote(fingerprint, int(contract_id), findings, title=title)
+            findings = self.findings_for_contract(int(contract_id))
+            if findings is None:
+                return -1
+            if not FindingLibrary().put_remote(fingerprint, int(contract_id), findings, title=title):
+                return -1
             return len(findings)
         except Exception:
-            return 0
+            return -1
 
     def review_tasks(self, contract_id: int) -> list[dict]:
         """评审任务历史（`/reviews`）。**不是风险清单**，别拿它建映射。"""

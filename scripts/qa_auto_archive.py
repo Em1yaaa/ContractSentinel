@@ -19,6 +19,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 
 from sentinel import config  # noqa: E402
 from sentinel.control import ControlCenter  # noqa: E402
@@ -106,7 +108,8 @@ def main() -> int:
     checks.append(("①b 关着时一行都不上传", fake.archived == [], str(fake.archived)))
 
     # 2) 勾上 → 写入设置并持久化
-    center.panel.sw_cm_archive.setChecked(True)
+    # TokenSwitch 的程序赋值用于初始化，不发出用户操作信号；用键盘操作验证开关。
+    QTest.keyClick(center.panel.sw_cm_archive, Qt.Key_Space)
     app.processEvents()
     checks.append(("② 勾上后生效", center.auto_archive_on, "settings.sync.archive_contracts=True"))
     saved = config.Settings.load(cfg)
@@ -205,8 +208,9 @@ def main() -> int:
                        gate_at >= 0 and hook_at > gate_at,
                        f"闸门@{gate_at} < 归档@{hook_at}"))
         checks.append(("⑧b 0 条时给出明确说明（不是静默）",
-                       "[无风险]" in cycle_src and "_no_risk_reported" in cycle_src,
-                       "打印 [无风险] 一行"))
+                       "[本地预筛]" in cycle_src and "_no_risk_reported" in cycle_src
+                       and "不代表完整审核无风险" in cycle_src,
+                       "说明本地零命中不等于完整审核无风险"))
 
         # 9) 面板必须把"检测到合同 / 归档进度"展示出来（用户明确要求的可见性）
         checks.append(("⑨ 面板有常驻归档状态行", hasattr(center.panel, "lb_cm_archive"),

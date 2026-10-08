@@ -59,6 +59,7 @@ EXCLUDE_DIR_NAMES = {
     "__pycache__", ".venv", "venv", ".git", ".github", ".idea", ".vscode",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", "node_modules",
     "storage", "logs", "probes", "dist", "_pkgtest", "build", "tmp",
+    ".sentinel-backup",          # 原地改写的备份目录（属于我这边的运行期数据）
 }
 EXCLUDE_SUFFIXES = {
     ".pyc", ".pyo", ".pyd", ".log", ".tmp", ".bak", ".orig", ".rej", ".swp",

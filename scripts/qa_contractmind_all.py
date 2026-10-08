@@ -24,10 +24,21 @@ STEPS: list[tuple[str, list[str]]] = [
     ("同步链路只有一处实现", ["scripts/qa_sync_single_source.py"]),
     ("设置面板 ContractMind 一节", ["scripts/qa_panel_cm.py"]),
     ("面板布局（重叠/越界/裁字）", ["scripts/qa_panel_layout.py"]),
+    ("面板跨父级重叠（渲染会不会压在一起）", ["scripts/qa_panel_overlap.py"]),
+    ("面板摆放（左右择边/不越界/不压球）", ["scripts/qa_panel_placement.py"]),
+    ("面板视觉规范（颜色/字号/圆角 token）", ["scripts/qa_panel_style.py"]),
     ("ControlCenter 集成（线程→GUI）", ["scripts/qa_control_center_cm.py"]),
     ("提示卡参考条文渲染", ["scripts/qa_card_reference.py"]),
+    ("提示卡新功能（条款/置信度/反馈/询问AI/展开）", ["scripts/qa_card_features.py"]),
+    ("建议修改方案（圈1/2/3 + 悬停气泡 + 点击替换）", ["scripts/qa_suggest_bubble.py"]),
+    ("改写后重新定位（丢旧框/跳冷却/归属不变）", ["scripts/qa_relocate_after_edit.py"]),
+    ("立即重新框选快捷键 + 提速参数", ["scripts/qa_rescan_hotkey.py"]),
+    ("缺少条款红提示（位置/时机/去重）", ["scripts/qa_missing_toast.py"]),
     ("同步链路端到端（本地 mock 服务端）", ["scripts/qa_client_contract.py"]),
     ("同步链路离线安全", ["scripts/qa_sync_live.py"]),
+    ("合同页对齐（就着系统来）", ["scripts/qa_system_page.py"]),
+    ("按正文认领合同（指纹对不上也跟系统走）", ["scripts/qa_system_match.py"]),
+    ("框选定位准确度（跨行/多栏/离屏）", ["scripts/qa_locate.py"]),
 ]
 
 

@@ -57,17 +57,22 @@ def find_evidence_regions(
     frame: Frame,
     max_lines: int = 4,
     threshold: float = 0.72,
+    min_coverage: float = 0.5,
 ) -> list[HitRegion]:
     """在 OCR 行里反查 evidence，返回**一条**最合适的区域（覆盖整条条款）。
 
     做法（这一版是"文档清单投影"的核心，所以按条款的物理形态来做）：
-      1. 先找**锚行**：其文本被证据包含、且最长的那一行（一条条款里最长的那行最可靠）；
-      2. 再沿**视觉相邻**（按 y 排序、间隙不超过一个行高）向上/向下扩，
-         只吸收"文本确实属于该证据"的行，累计文本不超过证据长度；
+      1. 先找**锚行**：优先"证据开头所在的这一行"；找不到再取被证据包含且最长的行；
+      2. 再沿**同栏相邻**（按 y 排序、x 与锚行重叠、间隙不超过一个行高）向上/向下扩，
+         只吸收"文本确实属于该证据"的行；
       3. 把这几行并起来作为框。
 
-    为什么不能简单"取所有相交候选的并集"：OCR 行的**索引顺序不等于视觉顺序**，
-    按索引相邻会把条款上下好几行（甚至别的条款）并进同一个框（实测 5–8 行、180–276px 高）。
+    两个实测踩过的坑：
+      * 不能按"全局视觉下一行"扩：屏幕常常是多栏的（左边合同原文、右边审核结果），
+        全局下一行可能是**另一栏**的文字，一遇到不匹配就提前 break，后半句永远并不进来
+        （实测"付款周期过长"的证据换行后只框住了第一行）。
+      * 不能"取所有相交候选的并集"：OCR 行索引不等于视觉顺序，会把上下几条条款并进来。
+    另外加了覆盖率门槛：并出来的文字不足证据的一半，就**不画**（宁缺勿错）。
     """
     target = _norm(evidence)
     if not target or not ocr.lines:
@@ -81,74 +86,102 @@ def find_evidence_regions(
     def line_height(k: int) -> float:
         return max(1.0, boxes[k][3] - boxes[k][1])
 
-    # 锚行：**优先"证据开头所在的这一行"**（条款的第一行），它最稳；
-    # 找不到再退回"被证据包含且最长的行"。
-    # 为什么优先开头：证据是按 60 字截断的，可能正好断在行中间，
-    # 于是最长子串会落在第二行上，框就整体偏了。
-    anchor_k, anchor_len = None, 0
+    def same_column(a: int, b: int, slack: float = 48.0) -> bool:
+        """两行是不是同一栏：x 区间要有重叠，或左边界挨得很近。"""
+        ax0, _, ax1, _ = boxes[a]
+        bx0, _, bx1, _ = boxes[b]
+        overlap = min(ax1, bx1) - max(ax0, bx0)
+        if overlap > 0 and overlap >= 0.5 * min(ax1 - ax0, bx1 - bx0):
+            return True
+        return abs(ax0 - bx0) <= slack
+
+    # 证据本身就在某一行里（短证据 / 单行条款）
+    for k in order:
+        if target and target in texts[k]:
+            return [HitRegion(rect=frame_to_screen(boxes[k], frame), source="ocr-line",
+                              score=1.0, text=lines[k].text)]
+
+    def grow(anchor: int) -> tuple[list[int], float]:
+        """从锚行沿**同栏**上下扩，返回 (行集合, 覆盖率)。"""
+        picked = [anchor]
+        acc = texts[anchor]
+        pos = order.index(anchor)
+        for step in (1, -1):
+            j = pos + step
+            misses = 0
+            while 0 <= j < len(order):
+                k = order[j]
+                if not same_column(anchor, k):
+                    j += step                       # 另一栏：跳过，不当作"终止"
+                    misses += 1
+                    if misses > 12:
+                        break
+                    continue
+                t = texts[k]
+                gap = (boxes[k][1] - boxes[order[j - 1]][3]) if step > 0 else (boxes[order[j + 1]][1] - boxes[k][3])
+                if (len(t) >= 2 and t in target and len(acc) + len(t) <= len(target) + 12
+                        and gap <= 1.6 * line_height(k)):
+                    picked.append(k)
+                    acc += t
+                    j += step
+                    misses = 0
+                    continue
+                if step > 0:
+                    break                           # 同栏里遇到不属于该条款的行就停
+                j += step
+                if abs(j - pos) > max_lines + 2:
+                    break
+        coverage = len(acc) / max(1, len(target))
+        return picked, coverage
+
+    # 候选锚行：优先"证据开头所在行"，再补上"被证据包含且较长的行"；按覆盖率挑最好的
+    candidates: list[int] = []
     head = target[:12]
     if len(head) >= 6:
-        for k in order:
-            if head in texts[k]:
-                anchor_k = k
-                break
-    if anchor_k is None:
-        for k in order:
-            t = texts[k]
-            if len(t) >= 6 and t in target and len(t) > anchor_len:
-                anchor_k, anchor_len = k, len(t)
-    if anchor_k is None:
-        # 证据本身就在某一行里（短证据 / 单行条款）
-        for k in order:
-            if target in texts[k]:
-                return [HitRegion(rect=frame_to_screen(boxes[k], frame), source="ocr-line",
-                                  score=1.0, text=lines[k].text)]
-        # 再退一步：多行滑窗相似度
-        for span in range(2, max_lines + 1):
-            for start in range(0, len(order) - span + 1):
-                window = [order[start + i] for i in range(span)]
-                window.sort(key=lambda k: boxes[k][1])
-                joined = _norm("".join(texts[k] for k in window))
-                if len(joined) < 6:
-                    continue
-                ratio = SequenceMatcher(None, target, joined).ratio()
-                if ratio >= threshold:
-                    x0 = min(boxes[k][0] for k in window)
-                    y0 = min(boxes[k][1] for k in window)
-                    x1 = max(boxes[k][2] for k in window)
-                    y1 = max(boxes[k][3] for k in window)
-                    return [HitRegion(rect=frame_to_screen((x0, y0, x1, y1), frame),
-                                      source="ocr-evidence", score=ratio,
-                                      text=" ".join(lines[k].text for k in window))]
-        return []
+        candidates += [k for k in order if head in texts[k]]
+    candidates += [k for k in order if len(texts[k]) >= 6 and texts[k] in target]
+    seen: set[int] = set()
+    best: tuple[list[int], float] | None = None
+    for k in candidates:
+        if k in seen:
+            continue
+        seen.add(k)
+        picked, coverage = grow(k)
+        if best is None or coverage > best[1]:
+            best = (picked, coverage)
+        if coverage >= 0.98:                        # 已经全覆盖，不用再试
+            break
+    if best is not None and best[1] >= min_coverage:
+        picked, coverage = best
+        picked.sort(key=lambda k: boxes[k][1])
+        x0 = min(boxes[k][0] for k in picked)
+        y0 = min(boxes[k][1] for k in picked)
+        x1 = max(boxes[k][2] for k in picked)
+        y1 = max(boxes[k][3] for k in picked)
+        return [HitRegion(rect=frame_to_screen((x0, y0, x1, y1), frame), source="ocr-evidence",
+                          score=round(min(1.0, coverage), 3),
+                          text=" ".join(lines[k].text for k in picked))]
 
-    picked = [anchor_k]
-    acc = texts[anchor_k]
-    pos = order.index(anchor_k)
-    for step in (1, -1):
-        j = pos + step
-        while 0 <= j < len(order):
-            k = order[j]
-            t = texts[k]
-            gap = (boxes[k][1] - boxes[order[j - 1]][3]) if step > 0 else (boxes[order[j + 1]][1] - boxes[k][3])
-            if (len(t) >= 2 and t in target and len(acc) + len(t) <= len(target) + 12
-                    and gap <= 1.6 * line_height(k)):
-                picked.append(k)
-                acc += t
-                j += step
+    # 再退一步：同栏多行滑窗相似度
+    for span in range(2, max_lines + 1):
+        for start in range(0, len(order) - span + 1):
+            window = [order[start + i] for i in range(span)]
+            if not all(same_column(window[0], k) for k in window[1:]):
                 continue
-            if step > 0:
-                break                     # 向下遇到不属于该条款的行就停
-            j += step                     # 向上继续找（中间可能夹着换行符产生的空行）
-            if abs(j - pos) > max_lines + 2:
-                break
-    picked.sort(key=lambda k: boxes[k][1])
-    x0 = min(boxes[k][0] for k in picked)
-    y0 = min(boxes[k][1] for k in picked)
-    x1 = max(boxes[k][2] for k in picked)
-    y1 = max(boxes[k][3] for k in picked)
-    return [HitRegion(rect=frame_to_screen((x0, y0, x1, y1), frame), source="ocr-evidence",
-                      score=1.0, text=" ".join(lines[k].text for k in picked))]
+            window.sort(key=lambda k: boxes[k][1])
+            joined = _norm("".join(texts[k] for k in window))
+            if len(joined) < 6:
+                continue
+            ratio = SequenceMatcher(None, target, joined).ratio()
+            if ratio >= threshold:
+                x0 = min(boxes[k][0] for k in window)
+                y0 = min(boxes[k][1] for k in window)
+                x1 = max(boxes[k][2] for k in window)
+                y1 = max(boxes[k][3] for k in window)
+                return [HitRegion(rect=frame_to_screen((x0, y0, x1, y1), frame),
+                                  source="ocr-evidence", score=ratio,
+                                  text=" ".join(lines[k].text for k in window))]
+    return []
 
 
 def _merge_overlapping(hits: list[HitRegion], iou_ratio: float = 0.35) -> list[HitRegion]:

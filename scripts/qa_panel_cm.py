@@ -51,13 +51,13 @@ def main() -> int:
     ok = panel.lb_cm_state.text() == "已连接" and "42 条" in panel.lb_cm_detail.text()
     checks.append(("状态文本刷新", ok, f"{panel.lb_cm_state.text()} / {panel.lb_cm_detail.text()[:28]}"))
 
-    # 3. 颜色随 state 变
+    # 3. 颜色随 state 变（语气改成动态属性，颜色回变量层，见审查项 8）
     panel.set_contractmind_status("未连接", "服务不可达", "off")
     app.processEvents()
-    off_colour = "#53647A" in panel.lb_cm_state.styleSheet()
+    off_colour = panel.cm_badge.property("tone") == "off"
     panel.set_contractmind_status("登录取失败", "x", "warn")
     app.processEvents()
-    warn_colour = "#946200" in panel.lb_cm_state.styleSheet()
+    warn_colour = panel.cm_badge.property("tone") == "warn"
     checks.append(("状态配色随档位变化", off_colour and warn_colour, f"off={off_colour} warn={warn_colour}"))
 
     # 4. 动作信号（含报告两种格式）
@@ -119,10 +119,12 @@ def main() -> int:
                    f"选中 {panel.selected_contract_id()} / 共 {panel.cb_cm_contract.count()} 项"))
 
     # 8. 评审摘要行
+    panel.tabs.setCurrentIndex(1)
+    app.processEvents()
     panel.set_contract_review("评审：已完成　风险 8 条（高 2 / 中 4 / 低 2）", "ok")
     app.processEvents()
     ok = panel.lb_cm_review.isVisible() and "高 2" in panel.lb_cm_review.text() \
-        and "#23715A" in panel.lb_cm_review.styleSheet()
+        and panel.risk_badge.property("tone") == "success"
     checks.append(("评审摘要行显示", ok, panel.lb_cm_review.text()))
     panel.set_contract_review("", "off")
     app.processEvents()

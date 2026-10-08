@@ -73,6 +73,7 @@ def main() -> int:
     parser.add_argument("--index", type=int, default=0)
     parser.add_argument("--right", action="store_true")
     parser.add_argument("--left", action="store_true")
+    parser.add_argument("--move", action="store_true", help="只把鼠标移过去（用于验证悬停气泡）")
     args = parser.parse_args()
 
     x, y = args.x, args.y
@@ -95,6 +96,9 @@ def main() -> int:
 
     user32.SetCursorPos(int(x), int(y))
     time.sleep(0.15)
+    if args.move:
+        print(f"已移动鼠标到 ({x},{y})")
+        return 0
     if args.right:
         send(MOUSEEVENTF_RIGHTDOWN)
         time.sleep(0.03)

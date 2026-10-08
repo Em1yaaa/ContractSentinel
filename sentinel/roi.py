@@ -77,6 +77,36 @@ def compute_reading_roi(
     return ReadingRoi((x, y, mx, my), reason, inside)
 
 
+def window_roi(window: WindowInfo, clamp: tuple[int, int, int, int] | None = None) -> ReadingRoi:
+    """整窗 ROI：给"ContractMind 合同页"这类需要**看全一页**的场景用。
+
+    为什么不用 `compute_reading_roi`：它是"以光标为中心取一块"，在合同页上只能截到原文栏的
+    一条窄边，证据原文读不全 → 3 条结论一条都定位不到（实测 `命中 0`）。
+    这里直接取窗口矩形（含地址栏，便于顺带读出 URL），必要时裁进屏幕。
+    """
+    x, y, w, h = window.bounds
+    if w <= 0 or h <= 0:
+        x, y = window.client_origin
+        w, h = window.client_size
+    l, t, r, b = x, y, x + max(1, w), y + max(1, h)
+    if clamp is not None:
+        cl, ct, cr, cb = clamp
+        l, t, r, b = max(l, cl), max(t, ct), min(r, cr), min(b, cb)
+    return ReadingRoi((int(l), int(t), int(max(1, r - l)), int(max(1, b - t))), "window", True)
+
+
+def image_roi(window: WindowInfo, clamp: tuple[int, int, int, int] | None = None) -> ReadingRoi:
+    """图片查看器取完整客户区，保留页首标题/主体，排除顶部与底部工具栏。"""
+    x, y = window.client_origin
+    w, h = window.client_size
+    band = min(80, max(0, h // 16))
+    l, t, r, b = x, y + band, x + w, y + h - band
+    if clamp is not None:
+        cl, ct, cr, cb = clamp
+        l, t, r, b = max(l, cl), max(t, ct), min(r, cr), min(b, cb)
+    return ReadingRoi((int(l), int(t), int(max(1, r - l)), int(max(1, b - t))), "image-page", True)
+
+
 def toolbar_band_px(window: WindowInfo, ratio: float, max_px: int, min_px: int) -> int:
     """按客户区高度算出"顶部工具栏带"的像素高度（文档类应用用于排除功能区）。"""
     h = window.client_size[1]

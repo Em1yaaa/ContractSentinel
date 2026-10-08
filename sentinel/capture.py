@@ -165,6 +165,30 @@ def capture_rect(x: int, y: int, w: int, h: int, captureblt: bool = True) -> Fra
     return Frame(data, w, h, (x, y, x + w, y + h), (time.perf_counter() - start) * 1000.0)
 
 
+def capture_thumbnail(x: int, y: int, w: int, h: int, width=256, height=192) -> Frame:
+    """Observe the whole viewport without reading a multi-megabyte full frame."""
+    if min(w, h, width, height) <= 0:
+        raise ValueError("Invalid thumbnail dimensions")
+    bind()
+    gdi32.StretchBlt.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                ctypes.c_int, wt.HDC, ctypes.c_int, ctypes.c_int,
+                                ctypes.c_int, ctypes.c_int, wt.DWORD]
+    gdi32.SetStretchBltMode.argtypes = [wt.HDC, ctypes.c_int]
+    start = time.perf_counter()
+    screen = user32.GetDC(None)
+    mem, bmp, old = _new_bitmap(screen, width, height)
+    try:
+        gdi32.SetStretchBltMode(mem, 4)  # HALFTONE: preserve thin text when downsampling.
+        if not gdi32.StretchBlt(mem, 0, 0, width, height, screen, x, y, w, h,
+                              SRCCOPY | CAPTUREBLT):
+            raise OSError("Thumbnail capture failed")
+        data = _read_pixels(mem, bmp, width, height)
+    finally:
+        _cleanup(screen, None, mem, bmp, old)
+    return Frame(data, width, height, (x, y, x+w, y+h),
+                 (time.perf_counter()-start)*1000)
+
+
 # --------------------------------------------------------------------------- 自污染屏蔽
 
 def mask_regions(frame: Frame, rects, fill: tuple[int, int, int] | None = None) -> Frame:

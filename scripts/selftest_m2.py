@@ -345,8 +345,8 @@ def main() -> int:
     print("\n[10] 只读纪律（ContractMind）")
     # ContractMind 自己的后端在跑时会持续往 logs/app.log 追加它自己的日志
     # （`core/logging.py` 里 `ROOT / "logs" / "app.log"` 写死、不可配）。那**不是我们改了它的东西**，
-    # 单独识别出来并在结果里说明；除此之外任何文件被动过，仍然算违反只读纪律。
-    own_log = re.compile(r"^logs[\\/]app\.log(\.\d+)?$")
+    # 单独识别 app.log 和已观察到的后端 stdout/stderr 运行日志；其他文件仍检查。
+    own_log = re.compile(r"^logs[\\/](?:app\.log(?:\.\d+)?|backend\.(?:stdout|stderr)\.log)$")
     changed: list[str] = []
     own_logs: list[str] = []
     checked = 0

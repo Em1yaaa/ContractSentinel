@@ -30,7 +30,7 @@ DEFAULT_EXCLUDED: list[str] = ["photos.exe", "Microsoft.Photos.exe", "dllhost.ex
 
 # 图片查看器：默认不监控，设置里打开"同时监控图片查看器"才纳入
 IMAGE_VIEWER_PROCESSES: set[str] = {
-    "photos.exe", "mspaint.exe", "honeyview.exe", "imageglass.exe",
+    "photos.exe", "photolaunch.exe", "wpsphoto.exe", "mspaint.exe", "honeyview.exe", "imageglass.exe",
     "jpegview.exe", "xnview.exe", "acdsee.exe", "irfanview.exe",
 }
 
@@ -91,6 +91,8 @@ class AppearanceSettings:
     keyword_marks: bool = False                  # 是否就地把风险关键词标红（用户要求默认关）
     hover_cards: bool = True                     # 提示卡只在悬停时出现
     hide_hotkey: str = "Ctrl+Alt+H"              # 临时关闭本次显示的快捷键（支持单键或组合键）
+    # 「立即重新框选」的快捷键：漏框/忘框时按一下强制重扫当前画面（默认 F9）
+    rescan_hotkey: str = "F9"
     icon_pos: tuple[int, int] | None = None      # 悬浮图标位置（可拖动，记忆）
 
 
@@ -99,6 +101,7 @@ class SyncSettings:
     enabled: bool = False                        # D5：同步默认关闭
     contractmind_base_url: str = "http://127.0.0.1:8000/api/v1"
     contractmind_root: str = ""                  # ContractMind 安装位置；留空=自动发现（见 sentinel/paths.py）
+    last_username: str = ""                     # 只记账号名，不保存密码
     pull_rules: bool = True
     report_results: bool = False
     archive_contracts: bool = False
@@ -158,10 +161,10 @@ class Settings:
         name = (process_name or "").lower()
         if not name:
             return False
-        if name in {p.lower() for p in self.monitor.excluded_processes}:
-            return False
         if self.monitor.include_images and name in IMAGE_VIEWER_PROCESSES:
             return True
+        if name in {p.lower() for p in self.monitor.excluded_processes}:
+            return False
         return name in {p.lower() for p in self.monitor.monitored_processes}
 
 

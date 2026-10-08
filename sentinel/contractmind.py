@@ -56,6 +56,9 @@ class ContractMindClient:
         return {"ok": resp.status_code == 200, "status_code": resp.status_code, "body": _safe_json(resp)}
 
     def login(self, username: str, password: str) -> str:
+        username = username.strip()
+        if not username or not password:
+            raise ContractMindError("请填写账号和密码")
         url = self.config.endpoint("auth/login")
         with client_for(url, timeout=self.config.timeout_s, trust_env=self.config.trust_env_proxy) as client:
             resp = client.post(
@@ -65,8 +68,12 @@ class ContractMindClient:
             )
         if resp.status_code == 429:
             raise ContractMindError("登录被限流（60 秒内失败次数过多），请稍后重试")
+        if resp.status_code == 401:
+            raise ContractMindError("账号或密码不正确，或账号已停用。请使用当前服务的网页账号，检查大小写和空格。")
         if resp.status_code >= 400:
-            raise ContractMindError(f"登录失败：HTTP {resp.status_code}")
+            body = _safe_json(resp)
+            message = body.get("message", "") if isinstance(body, dict) else ""
+            raise ContractMindError(f"登录失败：HTTP {resp.status_code}" + (f" · {message}" if message else ""))
         data = _safe_json(resp) or {}
         token = data.get("access_token")
         if not token:
@@ -189,6 +196,18 @@ class ContractMindClient:
     def visual_findings(self, contract_id: int | str) -> list[dict]:
         """视觉发现（对方 `VisualFinding`）：page_number/finding_type/status/confidence。"""
         return self._result_rows(f"contracts/{contract_id}/visual-findings")
+
+    def contract_clauses(self, contract_id: int | str) -> list[dict]:
+        """解析后的条款清单（对方「合同原文」那一栏用的就是它）。
+
+        用于两件事：① 判断屏幕上这份合同对应后台哪一号合同（按条款文本比对）；
+        ② 给定位器提供"这个合同里确实有哪些条款"。
+        """
+        return self._result_rows(f"contracts/{contract_id}/clauses")
+
+    def contract_detail(self, contract_id: int | str) -> dict:
+        data = self.get(f"contracts/{contract_id}")
+        return data if isinstance(data, dict) else {}
 
     def _result_rows(self, path: str) -> list[dict]:
         data = self.get(path)

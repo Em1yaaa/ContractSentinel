@@ -3,7 +3,7 @@
 实现要点（对应 docs/03 §2.3）：
   * 一个覆盖整个虚拟桌面的无边框透明置顶窗口，**默认鼠标穿透**，不抢焦点、不进任务栏。
   * 只有"鼠标落在卡片/按钮上"时才临时关闭穿透 —— 用定时轮询光标位置切换 WS_EX_TRANSPARENT。
-  * 坐标：内部一律物理像素；绘制前按所在显示器的缩放比换算成 Qt 的逻辑像素。
+  * 坐标：内部一律物理像素；绘制前按覆盖层窗口 DPR 和实际原点换算成 Qt 的逻辑像素。
   * 等级配色按 D1 决策：高=红、中=琥珀、低=白（白胶囊+深字+描边+投影），另支持高对比模式。
 """
 
@@ -13,8 +13,8 @@ import ctypes
 import time
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QWidget
 
 import win32con
@@ -76,6 +76,35 @@ class Hit:
     reference_name: str = ""                       # ContractMind 标准条款库参考条文
     reference_text: str = ""
     reference_code: str = ""
+    # ── ContractMind 风险条目里的信息（本地规则没有时为空/0；卡片靠它显示"第二条·第1页·企业规则·86%"）──
+    page_number: int = 0
+    clause_number: str = ""                        # 条款号（第二条 / 第五条…）
+    category: str = ""                             # 对方的分类（付款 / 解除…），卡片第 2 行显示
+    potential_impact: str = ""
+    source_label: str = ""
+    risk_confidence: float = 0.0                   # 对方的 confidence（注意别和"定位置信度"confidence 混用）
+    risk_id: int = 0                               # 对方的 RiskFinding.id（正确/误报/修正要用它）
+    contract_id: int = 0
+    ai_state: str = ""                             # "" | asking | done | failed —— "询问 AI 助手"的状态
+    ai_text: str = ""
+    ai_variant: str = ""                           # AI 助手给的建议条款（作为备选方案）
+    ai_retried: bool = False                       # 已为"凑第二个方案"再问过一次 AI
+    fb_note: str = ""                              # 反馈结果小字（已回传：误报 …）
+    # 「建议修改方案」的备选（按下"接受并修订"之后才出现，样式和上面按钮一致的长方形）
+    variants: list[dict] = field(default_factory=list)
+    variants_open: bool = False                    # 是否已经按下"接受并修订"、展开了方案列表
+
+    def suggestion_text(self, index: int | None = None) -> str:
+        """第 index 个备选（1 起）的建议内容；不传就用默认那个。
+
+        **明确要第 N 个却不存在时返回空**，绝不回退到"修改方向"——
+        修改方向是指路，不是条款，拿它替换原文会把合同写成一句指导语。
+        """
+        if index:
+            if 1 <= index <= len(self.variants):
+                return str(self.variants[index - 1].get("text") or "").strip()
+            return ""
+        return (self.suggested_clause or self.suggestion or "").strip()
 
     @property
     def title(self) -> str:
@@ -89,12 +118,45 @@ class OverlayWindow(QWidget):
 
     decision_made = Signal(str, str)          # (hit_id, action)
     hit_activated = Signal(str)               # 点击卡片主体
+    feedback_made = Signal(str, str)          # (hit_id, correct|wrong|fix) —— 回传"判断准确吗"
+    ask_ai_requested = Signal(str)            # (hit_id) —— 询问 AI 助手（问原因/依据）
+    clause_requested = Signal(str)            # (hit_id) —— 请 AI **按修改方向**生成可替换条款
+    suggestion_clicked = Signal(str, int)     # (hit_id, 方案号 1..3) —— 点了圈/气泡：用该方案替换文档
+
+    # 「建议修改方案」：卡片"接受并修订"那一排给 3 个备选（圈1/圈2/圈3），
+    # 悬停弹气泡显示该方案内容（挪开消失），点圈或点气泡就用它替换原文。
+    VARIANT_R = 11                            # 圈的半径（逻辑像素）
+    BUBBLE_W = 320                            # 气泡宽度
+    BUBBLE_MAX_LINES = 6
+    MAX_VARIANTS = 3
 
     CARD_WIDTH = 268
-    CARD_MIN_HEIGHT = 64
-    EXPANDED_HEIGHT = 208
-    REFERENCE_BLOCK_HEIGHT = 46                      # 有标准条款参考时才加这一块
+    CARD_PAD = 10
+    # 这几行由 _card_rows() 推出来，并在自检里断言"常量 == 算式"（防漂移）
+    CARD_MIN_HEIGHT = 130                    # 后台结论、收起态（含反馈按钮排），= _card_rows 算出来的值
+    CARD_MIN_HEIGHT_NO_FEEDBACK = 104        # 本地结论，收起态（没有反馈按钮排）
+    REFERENCE_BLOCK_HEIGHT = 40               # 兼容旧用法：展开态里"参考条文"的基准高度
+    AI_BLOCK_HEIGHT = 62                      # 兼容旧用法：展开态里"AI 回答"的基准高度
+    M3_BLOCK_HEIGHT = 30                      # 展开后"拒绝 / 接受并修订"那一排
     PILL_HEIGHT = 20
+    BTN_H = 22
+    SECTION_LABEL_H = 13                      # 每块的小标题行高
+    SECTION_MAX_LINES = 3                     # 每块正文最多几行（超出用 … 收尾，绝不截半句）
+
+    # ------------------------------------------------------------- 文字测量
+    def _section_height(self, text: str, width: int, max_lines: int | None = None) -> int:
+        """一块"小标题 + 正文"需要多高——**按实际文字量出来**，不是写死 34px。
+
+        写死的后果实测过：两行的"潜在影响/建议修改"被裁掉半句，展开看起来就是坏的。
+        """
+        limit = max_lines or self.SECTION_MAX_LINES
+        fm = QFontMetrics(QFont("Microsoft YaHei", 8))
+        inner = max(60, width - 20)
+        rect = fm.boundingRect(QRect(0, 0, inner, 10000),
+                               int(Qt.TextWordWrap) | int(Qt.AlignTop), text or "")
+        line_h = max(1, fm.lineSpacing())
+        lines = max(1, min(limit, int(round(rect.height() / line_h)) or 1))
+        return self.SECTION_LABEL_H + lines * line_h
     GAP = 12
 
     def __init__(self, display, high_contrast: bool = False, exclude_from_capture: bool = True,
@@ -112,6 +174,7 @@ class OverlayWindow(QWidget):
         self._click_through = True
         self.enabled = True
         self._hover_hit_id: str | None = None      # 仅用于"框线高亮"这个视觉提示
+        self._hover_variant: tuple[str, int] | None = None   # (hit_id, 圈号)：鼠标停在哪个备选圈上
         self._card_hit_id: str | None = None       # 真正在显示的提示卡（右键点开、左键收起）
         self._popup_pos: tuple[int, int] | None = None
         self._cursor: tuple[int, int] = (0, 0)
@@ -175,7 +238,35 @@ class OverlayWindow(QWidget):
     # ------------------------------------------------------------------ 数据
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        # Qt 的混合缩放虚拟桌面存在逻辑坐标空隙，原生覆盖层使用真实物理边界。
+        try:
+            left, top, right, bottom = self.display.virtual_bounds()
+            win32gui.SetWindowPos(int(self.winId()), win32con.HWND_TOPMOST,
+                                 left, top, right - left, bottom - top,
+                                 win32con.SWP_NOACTIVATE)
+        except Exception:
+            pass
+        # Windows 的 WM_DPICHANGED 会随后按旧逻辑尺寸再次调整窗口。
+        # 等 DPI 事件处理完再校准，否则混合缩放时仅覆盖半块主屏。
+        self._bounds_sync_attempts = 0
+        QTimer.singleShot(50, self._sync_desktop_bounds)
         self._apply_capture_exclusion()
+
+    def _sync_desktop_bounds(self) -> None:
+        if not self.isVisible():
+            return
+        try:
+            left, top, right, bottom = self.display.virtual_bounds()
+            if win32gui.GetWindowRect(int(self.winId())) == (left, top, right, bottom):
+                return
+            win32gui.SetWindowPos(int(self.winId()), win32con.HWND_TOPMOST,
+                                 left, top, right - left, bottom - top,
+                                 win32con.SWP_NOACTIVATE)
+            self._bounds_sync_attempts += 1
+            if self._bounds_sync_attempts < 4:
+                QTimer.singleShot(50, self._sync_desktop_bounds)
+        except Exception:
+            pass
 
     def _apply_capture_exclusion(self) -> None:
         """把覆盖层从"屏幕采集"里排除掉（Win10 2004+）。
@@ -203,12 +294,15 @@ class OverlayWindow(QWidget):
         if self._card_hit_id and not any(h.hit_id == self._card_hit_id for h in hits):
             self._card_hit_id = None
             self._popup_pos = None
+        if self._hover_variant and not any(h.hit_id == self._hover_variant[0] for h in hits):
+            self._hover_variant = None
         self._layout_cards()
 
     def clear(self) -> None:
         self.hits = []
         self._card_hit_id = None
         self._popup_pos = None
+        self._hover_variant = None
         self._card_layout = {}
         self._interactive_rects = []
         self.update()
@@ -232,7 +326,7 @@ class OverlayWindow(QWidget):
         """
         out: list[tuple[int, int, int, int]] = []
         s = self._scale_at(0, 0) or 1.0
-        vl, vt = self.display.virtual_bounds()[0], self.display.virtual_bounds()[1]
+        vl, vt = self._origin_physical()
 
         def to_phys(rect_logical) -> tuple[int, int, int, int]:
             x, y, w, h = rect_logical
@@ -242,12 +336,22 @@ class OverlayWindow(QWidget):
             )
 
         for hit in self.hits:
-            out.append(tuple(hit.rect))
+            x0, y0, x1, y1 = hit.rect
+            # The normal risk box is transparent. Mask its border, not the
+            # underlying clause: otherwise the next OCR silently loses that risk.
+            if self.keyword_marks and (self._card_visible(hit) or hit.expanded):
+                out.append(tuple(hit.rect))
+            else:
+                pad = max(2, int(self.border_width * s) + 1)
+                out.extend(((x0-pad, y0-pad, x1+pad, y0+pad),
+                            (x0-pad, y1-pad, x1+pad, y1+pad),
+                            (x0-pad, y0-pad, x0+pad, y1+pad),
+                            (x1-pad, y0-pad, x1+pad, y1+pad)))
             if self._card_visible(hit):
                 out.append(to_phys(self._card_rect_logical(hit)))
         # 状态胶囊（右上角）
         chip_w = 320
-        out.append((self.width() - chip_w - 20, 0, self.width(), 40))
+        out.append(to_phys((self.width() - chip_w - 20, 0, chip_w + 20, 40)))
         return out
 
     def set_status(self, text: str) -> None:
@@ -289,25 +393,95 @@ class OverlayWindow(QWidget):
         y = max(8, min(y, sh - h - 8))
         return (int(x), int(y))
 
+    def _card_rows(self, hit: "Hit") -> list[tuple[str, int, int]]:
+        """卡片的行表：`[(键, 该行高度, 与上一行的间距), ...]`（自上而下）。
+
+        **这是唯一真源**：算卡片高度、画卡片、判断点在哪，全都用它。
+        以前"高度"和"排布"各算一遍，结果长文本时最后一段压到按钮上（实测差 6px）。
+        """
+        w = self.CARD_WIDTH
+        rows: list[tuple[str, int, int]] = [
+            ("title", self.PILL_HEIGHT, 3),
+            ("meta", 14, 2),
+            ("evidence", 16, 6),
+        ]
+        if hit.expanded:
+            rows.append(("original", self._section_height(hit.evidence or "（无原文证据）", w, max_lines=3), 6))
+            rows.append(("reason", self._section_height(hit.reason or "（未提供风险原因）", w), 6))
+            rows.append(("potential", self._section_height(hit.potential_impact or "（对方未给出）", w), 6))
+            if hit.fb_note:
+                rows.append(("fbn", 14, 2))
+            rows.append(("suggest",
+                         self._section_height(hit.suggestion or hit.suggested_clause or "（对方未给出）", w), 6))
+            if hit.reference_text or hit.reference_name:
+                rows.append(("reference", self._section_height(hit.reference_text or "", w), 6))
+            if hit.ai_text or hit.ai_state == "asking":
+                rows.append(("ai", self._section_height(hit.ai_text or "正在询问…", w, max_lines=4), 6))
+        rows.append(("main", self.BTN_H, 4))          # 展开 ▾ / 询问 AI 助手
+        if hit.risk_id:
+            rows.append(("feedback", self.BTN_H, 4))  # 正确 / 误报 / 修正
+        n_var = min(len(hit.variants), self.MAX_VARIANTS)
+        if hit.expanded and hit.variants_open:
+            # 按下"接受并修订"之后：把方案列成和他上面按钮一样的长方形，一行一个。
+            # ⚠ 即使一个方案都还没有（正在等 AI 按修改方向生成）也要进这个分支——
+            #   否则卡片会**悄悄退回上一屏**，用户按了按钮却什么都没发生（"窗口显示有问题"）。
+            #   这时至少显示一行提示 + 一个"取消（返回）"，让人看得出正在生成、也能退出去。
+            rows.append(("variants_hint", 13, 4))
+            for i in range(1, n_var + 1):
+                rows.append((f"variant{i}", self.BTN_H, 2 if i == 1 else 4))
+            rows.append(("variants_cancel", self.BTN_H, 4))
+        elif hit.expanded and hit.decision is not None:
+            rows.append(("decision", self.BTN_H, 4))
+        elif hit.expanded:
+            rows.append(("m3", self.BTN_H, 4))        # 拒绝 / 接受并修订
+        return rows
+
     def _card_height(self, hit: "Hit | None") -> int:
-        """卡片高度按内容走：没有 ContractMind 标准条款参考时不占这块地方。"""
-        if hit is None or not hit.expanded:
+        """卡片高度 = 行高之和 + 间距 + 上下内边距（与 `card_layout` 同一份行表）。"""
+        if hit is None:
             return self.CARD_MIN_HEIGHT
-        h = self.EXPANDED_HEIGHT
-        if hit.reference_text or hit.reference_name:
-            h += self.REFERENCE_BLOCK_HEIGHT
-        return h
+        rows = self._card_rows(hit)
+        return (self.CARD_PAD * 2
+                + sum(h for _k, h, _g in rows)
+                + sum(g for _k, _h, g in rows[1:]))
+
+    def card_layout(self, hit: "Hit", card: tuple[int, int, int, int]) -> dict:
+        """卡片内各块的位置（逻辑像素绝对值）。
+
+        **画、点击命中、算高度都用 `_card_rows()` 这一份行表**，自上而下排。
+        以前按钮贴底、内容从上排，两边各算一遍高度，长文本时会差几个像素压到按钮上。
+        """
+        x, y, w, _h = card
+        pad = self.CARD_PAD
+        inner = w - pad * 2
+        g: dict = {"pad": pad, "body": (x, y, w, _h)}
+        cy = y + pad
+        for key, row_h, gap in self._card_rows(hit):
+            if key == "title":
+                cy += 0                                  # 首行不留上间距
+            else:
+                cy += gap
+            g[key] = (x + pad, cy, inner, row_h)
+            cy += row_h
+        return g
 
     # ------------------------------------------------------------------ 坐标
     def _scale_at(self, x: int, y: int) -> float:
+        # 一个 QWidget 的 QPainter 始终使用同一个 DPR，不能按目标显示器分别缩放。
         try:
-            return max(0.5, float(self.display.scale_at(x, y)))
+            return max(0.5, float(self.devicePixelRatioF()))
         except Exception:
             return 1.0
 
+    def _origin_physical(self) -> tuple[int, int]:
+        try:
+            return win32gui.GetWindowRect(int(self.winId()))[:2]
+        except Exception:
+            return self.display.virtual_bounds()[:2]
+
     def _to_logical_rect(self, rect: tuple[int, int, int, int]) -> tuple[float, float, float, float]:
         s = self._scale_at(rect[0], rect[1])
-        vl, vt = self.display.virtual_bounds()[0], self.display.virtual_bounds()[1]
+        vl, vt = self._origin_physical()
         return ((rect[0] - vl) / s, (rect[1] - vt) / s, (rect[2] - rect[0]) / s, (rect[3] - rect[1]) / s)
 
     def _ideal_card_rect(self, hit: Hit) -> tuple[int, int, int, int]:
@@ -333,6 +507,93 @@ class OverlayWindow(QWidget):
         h = self._card_height(hit)
         x, y = self._popup_position_for(self._cursor, hit)
         return (int(x), int(y), w, h)
+
+    # ------------------------------- 建议修改方案：按下"接受并修订"后列出的长方形方案 + 悬停看全文
+    def variant_row_logical(self, hit: Hit, index: int) -> tuple[float, float, float, float]:
+        """第 index（1 起）个方案那一行的矩形（逻辑像素）——就是卡片上的一个长方形按钮。"""
+        cx, cy, cw, ch = self._card_rect_logical(hit)
+        if cx < -1000:
+            return -9999.0, -9999.0, 1.0, 1.0
+        g = self.card_layout(hit, (cx, cy, cw, ch))
+        return tuple(float(v) for v in g.get(f"variant{index}", (-9999.0, -9999.0, 1.0, 1.0)))  # type: ignore[return-value]
+
+    def variant_bubble_logical(self, hit: Hit, index: int) -> tuple[int, int, int, int]:
+        """方案全文气泡：贴着那一行的外侧（右边放不下就放左边），高度按文字量算。"""
+        rx, ry, rw, rh = self.variant_row_logical(hit, index)
+        text = hit.suggestion_text(index)
+        fm = QFontMetrics(QFont("Microsoft YaHei", 9))
+        inner_w = self.BUBBLE_W - 24
+        rect = fm.boundingRect(QRect(0, 0, inner_w, 10000),
+                               int(Qt.TextWordWrap) | int(Qt.AlignTop), text or "（这条没有建议内容）")
+        line_h = max(1, fm.lineSpacing())
+        lines = max(1, min(self.BUBBLE_MAX_LINES, int(round(rect.height() / line_h)) or 1))
+        h = 34 + lines * line_h + 26
+        w = self.BUBBLE_W
+        sw, sh = self.width(), self.height()
+        card_x, _, card_w, _ = self._card_rect_logical(hit)
+        x = card_x + card_w + 10
+        if x + w > sw - 8:
+            x = card_x - 10 - w
+        if x < 8:
+            x = max(8, min(card_x, sw - w - 8))
+        y = int(ry + rh / 2 - h / 2)
+        y = max(8, min(y, sh - h - 8))
+        return int(x), int(y), int(w), int(h)
+
+    def variant_at_physical(self, x_phys: int, y_phys: int) -> tuple[str, int] | None:
+        """屏幕物理坐标 → (hit_id, 方案号)：点/悬停落在哪个方案行或它的气泡上。"""
+        hit = next((h for h in self.hits if h.hit_id == self._card_hit_id), None)
+        if hit is None or not hit.variants_open or not hit.variants:
+            return None
+        s = self._scale_at(x_phys, y_phys) or 1.0
+        vl, vt = self._origin_physical()
+        pt = QPoint(int((x_phys - vl) / s), int((y_phys - vt) / s))
+        # 气泡优先（同一时刻只画悬停的那一个，位置会重叠，不能都判）
+        if self._hover_variant and self._hover_variant[0] == hit.hit_id:
+            i = self._hover_variant[1]
+            if QRectF(*self.variant_bubble_logical(hit, i)).contains(QPointF(pt)):
+                return hit.hit_id, i
+        for i in range(1, min(len(hit.variants), self.MAX_VARIANTS) + 1):
+            rx, ry, rw, rh = self.variant_row_logical(hit, i)
+            if rw > 0 and QRectF(rx, ry, rw, rh).contains(QPointF(pt)):
+                return hit.hit_id, i
+        return None
+
+    def variant_rects_physical(self) -> dict:
+        """各方案行/气泡的**屏幕物理矩形**（QA / 自动化点击用）。"""
+        out: dict[str, dict] = {}
+        hit = next((h for h in self.hits if h.hit_id == self._card_hit_id), None)
+        if hit is None or not hit.variants or not hit.expanded or not hit.variants_open:
+            return out
+        s = self._scale_at(0, 0) or 1.0
+        vl, vt = self._origin_physical()
+
+        def phys(rect):
+            x, y, w, h = rect
+            return [int(vl + x * s), int(vt + y * s), int(vl + (x + w) * s), int(vt + (y + h) * s)]
+
+        for i in range(1, min(len(hit.variants), self.MAX_VARIANTS) + 1):
+            bx, by, bw, bh = self.variant_bubble_logical(hit, i)
+            out[str(i)] = {
+                "label": str(hit.variants[i - 1].get("label") or ""),
+                "text": hit.suggestion_text(i)[:120],
+                "row": phys(self.variant_row_logical(hit, i)),
+                "bubble": phys((bx, by, bw, bh)),
+            }
+        return out
+
+    def handle_suggest_click(self, x_phys: int, y_phys: int) -> bool:
+        """点某个方案行或它的气泡 → 用那个方案替换文档（发信号，上层派回事件循环再改 Word）。"""
+        got = self.variant_at_physical(x_phys, y_phys)
+        if got is None:
+            return False
+        hit_id, index = got
+        hit = next((h for h in self.hits if h.hit_id == hit_id), None)
+        if hit is None or not hit.suggestion_text(index):
+            return False
+        self.suggestion_clicked.emit(hit_id, index)
+        self.update()
+        return True
 
     def _point_in_box(self, pos: QPoint, hit: Hit) -> bool:
         bx, by, bw, bh = self._to_logical_rect(hit.rect)
@@ -377,11 +638,61 @@ class OverlayWindow(QWidget):
         if w <= 0 or x < -1000:
             return None
         s = self._scale_at(0, 0) or 1.0
-        vl, vt = self.display.virtual_bounds()[0], self.display.virtual_bounds()[1]
+        vl, vt = self._origin_physical()
         return (int(vl + x * s), int(vt + y * s), int(vl + (x + w) * s), int(vt + (y + h) * s))
 
     def card_hit_id(self) -> str | None:
         return self._card_hit_id
+
+    def card_buttons_physical(self) -> dict:
+        """当前卡片上各按钮的**屏幕物理矩形**（供 QA / 自动化点击，免得手算坐标）。
+
+        与绘制共用 `card_layout`，所以这里给出的位置就是用户看到的按钮位置。
+        """
+        hit = next((h for h in self.hits if h.hit_id == self._card_hit_id), None)
+        if hit is None:
+            return {}
+        s = self._scale_at(0, 0) or 1.0
+        vl, vt = self._origin_physical()
+
+        def to_phys(rect):
+            bx, by, bw, bh = rect
+            return [int(vl + bx * s), int(vt + by * s), int(vl + (bx + bw) * s), int(vt + (by + bh) * s)]
+
+        g = self.card_layout(hit, self._card_rect_logical(hit))
+        out: dict[str, list[int]] = {}
+        if "main" in g:
+            mx, my, mw, mh = g["main"]
+            half = (mw - 8) // 2
+            out["expand" if not hit.expanded else "collapse"] = to_phys((mx, my, half, mh))
+            out["ask_ai"] = to_phys((mx + half + 8, my, half, mh))
+        if "feedback" in g:
+            fx, fy, fw, fh = g["feedback"]
+            third = (fw - 12) // 3
+            out["correct"] = to_phys((fx, fy, third, fh))
+            out["wrong"] = to_phys((fx + third + 6, fy, third, fh))
+            out["fix"] = to_phys((fx + (third + 6) * 2, fy, third, fh))
+        if "m3" in g:
+            mx, my, mw, mh = g["m3"]
+            half = (mw - 8) // 2
+            out["reject"] = to_phys((mx, my, half, mh))
+            out["accept"] = to_phys((mx + half + 8, my, half, mh))
+        if "decision" in g:
+            out["decision"] = to_phys(g["decision"])
+        if "variants_hint" in g:
+            # 方案列表（按下"接受并修订"之后才出现）
+            out["variants_hint"] = to_phys(g["variants_hint"])
+            for i in range(1, min(len(hit.variants), self.MAX_VARIANTS) + 1):
+                key = f"variant{i}"
+                if key in g:
+                    out[key] = to_phys(g[key])
+                    out[f"{key}_bubble"] = to_phys(self.variant_bubble_logical(hit, i))
+            if "variants_cancel" in g:
+                out["variants_cancel"] = to_phys(g["variants_cancel"])
+        for key in ("potential", "suggest", "reference", "ai"):
+            if key in g:
+                out[key] = to_phys(g[key])
+        return out
 
     def hit_at_physical(self, x: int, y: int):
         """按屏幕物理坐标找"右键点到的那个框"（带一点纵向容差，框本身只有十几像素高）。"""
@@ -393,33 +704,63 @@ class OverlayWindow(QWidget):
         return None
 
     def card_action_at(self, x_phys: int, y_phys: int) -> str | None:
-        """点在卡片的哪个部位：expand / body / accept / reject / undo；不在卡上返回 None。
+        """点在卡片的哪个部位。
 
+        返回：expand / collapse / body / accept / reject / undo /
+              fb_correct / fb_wrong / fb_fix / ask_ai；不在卡上返回 None。
         坐标是**屏幕物理像素**（全局鼠标钩子给的就是物理像素）。
         """
         hit = next((h for h in self.hits if h.hit_id == self._card_hit_id), None)
         if hit is None:
             return None
         s = self._scale_at(x_phys, y_phys) or 1.0
-        vl, vt = self.display.virtual_bounds()[0], self.display.virtual_bounds()[1]
+        vl, vt = self._origin_physical()
         lx, ly = (x_phys - vl) / s, (y_phys - vt) / s
         pt = QPoint(int(lx), int(ly))
         cx, cy, cw, ch = self._card_rect_logical(hit)
         if not QRectF(cx - 4, cy - 4, cw + 8, ch + 8).contains(pt):
             return None
-        if not hit.expanded:
-            return "expand"
-        btn_y, btn_h = cy + ch - 34, 26
-        if hit.decision == "accept":
-            whole = QRectF(cx + 10, btn_y, cw - 20, btn_h)
-            return "undo" if (hit.revision_undoable and whole.contains(pt)) else "body"
-        if hit.decision == "reject":
+
+        g = self.card_layout(hit, (cx, cy, cw, ch))
+
+        def inside(key: str, pad: int = 0) -> bool:
+            if key not in g:
+                return False
+            bx, by, bw, bh = g[key]
+            return QRectF(bx - pad, by - pad, bw + pad * 2, bh + pad * 2).contains(pt)
+
+        # 主按钮排：左=展开/收起，右=询问 AI 助手
+        if inside("main"):
+            mx, my, mw, mh = g["main"]
+            half = (mw - 8) // 2
+            if pt.x() >= mx + half + 8:
+                return "ask_ai"
+            return "collapse" if hit.expanded else "expand"
+        # 反馈排：正确 / 误报 / 修正
+        if inside("feedback"):
+            fx, fy, fw, fh = g["feedback"]
+            third = (fw - 12) // 3
+            if pt.x() < fx + third:
+                return "fb_correct"
+            if pt.x() < fx + (third + 6) * 2:
+                return "fb_wrong"
+            return "fb_fix"
+        if inside("decision"):
+            if hit.decision == "accept" and hit.revision_undoable:
+                return "undo"
             return "body"
-        btn_w = (cw - 20 - 8) // 2
-        if QRectF(cx + 10 + btn_w + 8, btn_y, btn_w, btn_h).contains(pt):
-            return "accept"
-        if QRectF(cx + 10, btn_y, btn_w, btn_h).contains(pt):
-            return "reject"
+        if "variants_hint" in g:
+            # 方案列表已展开：点某一行 = 用那个方案替换
+            got = self.variant_at_physical(x_phys, y_phys)
+            if got:
+                return f"variant:{got[1]}"
+            if inside("variants_cancel"):
+                return "close_variants"
+            return "body"
+        if inside("m3"):
+            mx, my, mw, mh = g["m3"]
+            half = (mw - 8) // 2
+            return "accept" if pt.x() >= mx + half + 8 else "reject"
         return "body"
 
     def handle_card_click(self, x_phys: int, y_phys: int) -> bool:
@@ -430,16 +771,36 @@ class OverlayWindow(QWidget):
         hit = next((h for h in self.hits if h.hit_id == self._card_hit_id), None)
         if hit is None:
             return False
-        if action in ("expand", "body"):
+        if action in ("expand", "collapse", "body"):
             self.toggle_expand(hit.hit_id)
             if action == "expand":
                 self.hit_activated.emit(hit.hit_id)
-        elif action in ("accept", "reject"):
-            hit.decision = action
-            self.decision_made.emit(hit.hit_id, action)
-        elif action == "undo":
-            hit.decision = None
-            self.decision_made.emit(hit.hit_id, "undo")
+        elif action == "accept":
+            # 按下"接受并修订"：
+            #   列出可替换条款让用户挑（用户要求：**起码 2~3 个选项**）；
+            #   不足 2 个时同时请 AI 按修改方向再生成一个，够不上也不会拿"修改方向"顶替。
+            hit.expanded = True
+            hit.variants_open = True
+            if len(hit.variants) < 2 and hit.ai_state != "asking":
+                hit.ai_state = "asking"
+                self.clause_requested.emit(hit.hit_id)
+        elif action == "close_variants":
+            hit.variants_open = False
+        elif action == "reject":
+            hit.decision = "reject"
+            self.decision_made.emit(hit.hit_id, "reject")
+        elif action in ("fb_correct", "fb_wrong", "fb_fix"):
+            hit.fb_note = {"fb_correct": "已回传：判断正确", "fb_wrong": "已回传：误报",
+                           "fb_fix": "已回传：需修正"}[action]
+            self.feedback_made.emit(hit.hit_id, action.replace("fb_", ""))
+        elif action.startswith("variant:"):
+            index = int(action.split(":", 1)[1])
+            print_ok = bool(hit.suggestion_text(index))
+            if print_ok:
+                self.suggestion_clicked.emit(hit.hit_id, index)
+        elif action == "ask_ai":
+            hit.ai_state = "asking"
+            self.ask_ai_requested.emit(hit.hit_id)
         self.update()
         return True
 
@@ -448,7 +809,7 @@ class OverlayWindow(QWidget):
         if not self.card_active():
             return False
         s = self._scale_at(0, 0) or 1.0
-        vl, vt = self.display.virtual_bounds()[0], self.display.virtual_bounds()[1]
+        vl, vt = self._origin_physical()
         lx, ly = (x - vl) / s, (y - vt) / s
         hit = next((h for h in self.hits if h.hit_id == self._card_hit_id), None)
         if hit is not None:
@@ -483,6 +844,27 @@ class OverlayWindow(QWidget):
                 hovered = hit.hit_id
                 break
         self._hover_hit_id = hovered
+
+        # ── 建议圈悬停：鼠标停在圈上 → 旁边弹出气泡；挪开 → 消失 ──────────────
+        # ── 方案行悬停：鼠标停在某个方案行上 → 卡片旁边弹出该方案全文；挪开 → 消失 ──
+        variant_hover: tuple[str, int] | None = None
+        card_hit = next((h for h in self.hits if h.hit_id == self._card_hit_id), None)
+        if card_hit is not None and card_hit.variants_open and card_hit.variants:
+            # 先看"当前气泡"是否还在鼠标下：气泡贴在卡片旁边，鼠标从行移进气泡时不能闪掉，
+            # 否则用户点不到气泡里的内容。
+            if self._hover_variant and self._hover_variant[0] == card_hit.hit_id:
+                i = self._hover_variant[1]
+                if QRectF(*self.variant_bubble_logical(card_hit, i)).contains(QPointF(pos)):
+                    variant_hover = self._hover_variant
+            if variant_hover is None:
+                for i in range(1, min(len(card_hit.variants), self.MAX_VARIANTS) + 1):
+                    rx, ry, rw, rh = self.variant_row_logical(card_hit, i)
+                    if rw > 0 and QRectF(rx, ry, rw, rh).contains(QPointF(pos)):
+                        variant_hover = (card_hit.hit_id, i)
+                        break
+        if variant_hover != self._hover_variant:
+            self._hover_variant = variant_hover
+            self.update()
 
         # 可交互区域 = 当前那张提示卡（其余地方一律穿透）。
         # 注意：框**不做**可交互，否则会挡住你在框上选字/点光标；
@@ -538,14 +920,14 @@ class OverlayWindow(QWidget):
 
     def _card_visible(self, hit: Hit) -> bool:
         """只有被右键点开的那一条才显示提示卡。"""
-        return hit.hit_id == self._card_hit_id
+        return self.hover_cards and hit.hit_id == self._card_hit_id
 
     def _cursor_logical(self) -> tuple[int, int]:
         from .winapi import cursor_pos
 
         cx, cy = cursor_pos()
         s = self._scale_at(cx, cy)
-        vl, vt = self.display.virtual_bounds()[0], self.display.virtual_bounds()[1]
+        vl, vt = self._origin_physical()
         pos = (int((cx - vl) / s), int((cy - vt) / s))
         self._cursor = pos
         return pos
@@ -570,8 +952,45 @@ class OverlayWindow(QWidget):
         painter.setRenderHint(QPainter.Antialiasing, True)
         for hit in self.hits:
             self._draw_hit(painter, hit)
+        card_hit = next((h for h in self.hits if h.hit_id == self._card_hit_id), None)
+        if self._hover_variant and card_hit is not None and card_hit.hit_id == self._hover_variant[0]:
+            self._draw_variant_bubble(painter, card_hit, self._hover_variant[1])
         self._draw_status_chip(painter)
         painter.end()
+
+    def _draw_variant_bubble(self, painter: QPainter, hit: Hit, index: int) -> None:
+        """方案气泡：标题（方案号 + 来源）+ 该方案要替换成的文字 + 一行点击提示。"""
+        x, y, w, h = self.variant_bubble_logical(hit, index)
+        style = self._style(hit.level)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(18, 35, 59, 38))
+        painter.drawRoundedRect(QRectF(x + 1.5, y + 2.5, w, h), 8, 8)
+        painter.setBrush(QColor(255, 255, 255, 252))
+        painter.setPen(QPen(QColor(style.border), 1))
+        painter.drawRoundedRect(QRectF(x, y, w, h), 8, 8)
+
+        pad = 12
+        label = str((hit.variants[index - 1] or {}).get("label") or "")
+        painter.setFont(QFont("Microsoft YaHei", 9))
+        painter.setPen(QColor(22, 37, 59))
+        title = f"方案 {index}" + (f" · {label}" if label else "")
+        painter.drawText(QRectF(x + pad, y + 8, w - pad * 2, 18), Qt.AlignVCenter | Qt.AlignLeft,
+                         _elide(painter, title, w - pad * 2))
+        painter.setPen(QColor(style.border))
+        painter.drawLine(int(x + pad), int(y + 28), int(x + w - pad), int(y + 28))
+
+        fm = QFontMetrics(QFont("Microsoft YaHei", 9))
+        body_h = h - 34 - 24
+        painter.setFont(QFont("Microsoft YaHei", 9))
+        painter.setPen(QColor(22, 37, 59))
+        painter.drawText(QRectF(x + pad, y + 32, w - pad * 2, body_h),
+                         Qt.TextWordWrap | Qt.AlignTop | Qt.AlignLeft,
+                         _elide_lines(painter, hit.suggestion_text(index), w - pad * 2,
+                                      max(1, body_h // max(1, fm.lineSpacing()))))
+        painter.setFont(QFont("Microsoft YaHei", 8))
+        painter.setPen(QColor(36, 87, 214))
+        painter.drawText(QRectF(x + pad, y + h - 22, w - pad * 2, 16), Qt.AlignVCenter | Qt.AlignLeft,
+                         f"点击此处 → 用方案 {index} 替换文档原文")
 
     def _style(self, level: str) -> LevelStyle:
         if level == "LOW" and self.high_contrast:
@@ -714,124 +1133,189 @@ class OverlayWindow(QWidget):
         painter.setPen(QPen(QColor(225, 231, 239), 1))
         painter.drawRoundedRect(body, 8, 8)
 
-        pad = 10
-        # 第一行：等级胶囊
-        pill_text = style.label
+        g = self.card_layout(hit, card)
+        pad = g["pad"]
+
+        def button(rect, label, *, fill, border, ink, bold=False, font_pt=8):
+            painter.setBrush(QColor(fill))
+            painter.setPen(QPen(QColor(border), 1) if border else Qt.NoPen)
+            painter.drawRoundedRect(QRectF(*rect), 6, 6)
+            f = QFont("Microsoft YaHei", font_pt)
+            f.setBold(bold)
+            painter.setFont(f)
+            painter.setPen(QColor(ink))
+            painter.drawText(QRectF(*rect), Qt.AlignCenter, label)
+
+        # ── 第一行：等级胶囊 + 风险名 ────────────────────────────────────────────
+        tx, ty, tw, th = g["title"]
         pill_font = QFont("Microsoft YaHei", 8)
         pill_font.setBold(True)
         painter.setFont(pill_font)
-        pill_w = painter.fontMetrics().horizontalAdvance(pill_text) + 16
-        pill = QRectF(x + pad, y + pad, pill_w, self.PILL_HEIGHT)
+        pill_w = painter.fontMetrics().horizontalAdvance(style.label) + 16
+        pill = QRectF(tx, ty, pill_w, self.PILL_HEIGHT)
         painter.setBrush(QColor(style.accent))
         painter.setPen(QPen(QColor(style.border), 1))
         painter.drawRoundedRect(pill, 4, 4)
         painter.setPen(QColor(style.pill_text))
-        painter.drawText(pill, Qt.AlignCenter, pill_text)
+        painter.drawText(pill, Qt.AlignCenter, style.label)
 
-        # 第一行右侧：风险类型
-        type_font = QFont("Microsoft YaHei", 9)
-        painter.setFont(type_font)
+        painter.setFont(QFont("Microsoft YaHei", 9))
         painter.setPen(QColor(22, 37, 59))
-        type_rect = QRectF(x + pad + pill_w + 8, y + pad, w - pad * 2 - pill_w - 8, self.PILL_HEIGHT)
-        painter.drawText(type_rect, Qt.AlignVCenter | Qt.AlignLeft, _elide(painter, hit.title, int(type_rect.width())))
+        name_rect = QRectF(tx + pill_w + 8, ty, tw - pill_w - 8, self.PILL_HEIGHT)
+        painter.drawText(name_rect, Qt.AlignVCenter | Qt.AlignLeft,
+                         _elide(painter, hit.title, int(name_rect.width())))
 
-        # 第二行：证据原文
+        # ── 第 2 行：条款 · 页码 · 来源 · 置信度（对方风险条目里本来就有的信息）──────
+        # 不显示内部类型码（LONG_PAYMENT_TERM 这种），那是给机器看的；风险名已经在上一行。
         small = QFont("Microsoft YaHei", 8)
         painter.setFont(small)
         painter.setPen(QColor(83, 100, 122))
-        evid_rect = QRectF(x + pad, y + pad + self.PILL_HEIGHT + 6, w - pad * 2, 18)
-        painter.drawText(evid_rect, Qt.AlignVCenter | Qt.AlignLeft, _elide(painter, hit.evidence, int(evid_rect.width())))
+        bits = [hit.clause_number or "", hit.category or ""]
+        if hit.page_number:
+            bits.append(f"第{hit.page_number}页")
+        if hit.source_label:
+            bits.append(hit.source_label)
+        if hit.risk_confidence > 0:
+            bits.append(f"置信度 {round(hit.risk_confidence * 100)}%")
+        meta = " · ".join(b for b in bits if b) or "本地规则"
+        painter.drawText(QRectF(*g["meta"]), Qt.AlignVCenter | Qt.AlignLeft,
+                         _elide(painter, meta, g["meta"][2]))
 
-        if not hit.expanded:
-            return
-
-        # 展开区：不合理点 + 建议 + 按钮
-        cy = y + pad + self.PILL_HEIGHT + 30
-        painter.setPen(QColor(22, 37, 59))
-        painter.setFont(QFont("Microsoft YaHei", 8))
-        painter.drawText(QRectF(x + pad, cy, w - pad * 2, 16), Qt.AlignLeft, "不合理点")
-        cy += 18
+        # ── 第 3 行：原文证据（一行，完整内容展开看）────────────────────────────
+        painter.setFont(small)
         painter.setPen(QColor(83, 100, 122))
-        painter.drawText(
-            QRectF(x + pad, cy, w - pad * 2, 34),
-            Qt.TextWordWrap | Qt.AlignTop | Qt.AlignLeft,
-            _elide(painter, hit.reason or "（分析中…）", (w - pad * 2) * 2),
-        )
-        cy += 38
+        ev = " ".join((hit.evidence or "（无原文证据）").split())
+        painter.drawText(QRectF(*g["evidence"]), Qt.AlignVCenter | Qt.AlignLeft,
+                         _elide(painter, ev, g["evidence"][2]))
 
-        painter.setPen(QColor(22, 37, 59))
-        painter.drawText(QRectF(x + pad, cy, w - pad * 2, 16), Qt.AlignLeft, "修改建议")
-        cy += 18
-        painter.setPen(QColor(180, 35, 50))
-        painter.drawText(
-            QRectF(x + pad, cy, w - pad * 2, 34),
-            Qt.TextWordWrap | Qt.AlignTop | Qt.AlignLeft,
-            _elide(painter, hit.suggestion or hit.suggested_clause or "（生成中…）", (w - pad * 2) * 2),
-        )
-        cy += 38
+        # ── 展开区 ──────────────────────────────────────────────────────────────
+        if hit.expanded:
+            def section(rect, label, text, color, max_lines=None):
+                lx, ly, lw, lh = rect
+                painter.setFont(small)
+                painter.setPen(QColor(22, 37, 59))
+                painter.drawText(QRectF(lx, ly, lw, self.SECTION_LABEL_H), Qt.AlignLeft, label)
+                painter.setPen(QColor(color))
+                lines = max_lines or self.SECTION_MAX_LINES
+                painter.drawText(QRectF(lx, ly + self.SECTION_LABEL_H, lw, lh - self.SECTION_LABEL_H),
+                                 Qt.TextWordWrap | Qt.AlignTop | Qt.AlignLeft,
+                                 _elide_lines(painter, text, lw, lines))
 
-        # ContractMind 标准条款库的参考条文：有才画（宁缺勿错），没有就不占地方
-        if hit.reference_text or hit.reference_name:
-            painter.setPen(QColor(22, 37, 59))
-            painter.drawText(QRectF(x + pad, cy, w - pad * 2, 16), Qt.AlignLeft,
-                             _elide(painter, f"参考条文 · {hit.reference_name or hit.reference_code}",
-                                    w - pad * 2))
-            cy += 16
-            painter.setPen(QColor(36, 87, 214))
-            painter.drawText(
-                QRectF(x + pad, cy, w - pad * 2, 22),
-                Qt.TextWordWrap | Qt.AlignTop | Qt.AlignLeft,
-                _elide(painter, hit.reference_text, (w - pad * 2) * 1.2),
-            )
+            if "original" in g:
+                section(g["original"], "风险原文", hit.evidence or "（无原文证据）",
+                        QColor(83, 100, 122).name())
+            if "reason" in g:
+                section(g["reason"], "风险原因", hit.reason or "（未提供风险原因）",
+                        QColor(22, 37, 59).name())
+            if "potential" in g:
+                section(g["potential"], "潜在影响", hit.potential_impact or "（对方未给出）",
+                        QColor(83, 100, 122).name())
+            if hit.fb_note:
+                painter.setFont(small)
+                painter.setPen(QColor(35, 113, 90) if hit.fb_note.startswith("已") else QColor(180, 35, 50))
+                painter.drawText(QRectF(*g["fbn"]), Qt.AlignVCenter | Qt.AlignLeft,
+                                 _elide(painter, hit.fb_note, g["fbn"][2]))
+            if "suggest" in g:
+                # 这一节是 ContractMind 给的**修改方向**（指路），不是可直接替换的条款
+                section(g["suggest"], "修改方向（ContractMind）",
+                        hit.suggestion or hit.suggested_clause or "（对方未给出）",
+                        QColor(180, 35, 50).name())
+            if "reference" in g:
+                section(g["reference"], f"参考条文 · {hit.reference_name or hit.reference_code}",
+                        hit.reference_text, QColor(36, 87, 214).name())
+            if "ai" in g:
+                lx, ly, lw, lh = g["ai"]
+                painter.setFont(small)
+                painter.setPen(QColor(22, 37, 59))
+                painter.drawText(QRectF(lx, ly, lw, self.SECTION_LABEL_H), Qt.AlignLeft, "AI 助手")
+                painter.setPen(QColor(36, 87, 214))
+                painter.drawText(QRectF(lx, ly + self.SECTION_LABEL_H, lw, lh - self.SECTION_LABEL_H),
+                                 Qt.TextWordWrap | Qt.AlignTop | Qt.AlignLeft,
+                                 _elide_lines(painter, hit.ai_text or "正在询问…", lw, 4))
 
-        # 按钮
-        btn_y = y + h - 34
-        btn_h = 26
-        painter.setFont(QFont("Microsoft YaHei", 8))
-        if hit.decision == "accept":
-            undo = QRectF(x + pad, btn_y, w - pad * 2, btn_h)
-            painter.setBrush(QColor(237, 247, 242))
-            painter.setPen(QPen(QColor(35, 113, 90), 1))
-            painter.drawRoundedRect(undo, 6, 6)
-            painter.setPen(QColor(35, 113, 90))
-            label = "已接受 · 撤销" if hit.revision_undoable else "已接受"
-            painter.drawText(undo, Qt.AlignCenter, label)
-            return
-        if hit.decision == "reject":
-            rejected = QRectF(x + pad, btn_y, w - pad * 2, btn_h)
-            painter.setBrush(QColor(245, 247, 250))
-            painter.setPen(QPen(QColor(225, 231, 239), 1))
-            painter.drawRoundedRect(rejected, 6, 6)
+        # 展开区（建议方案那一排由 _draw_card 里单独画圈）
+        if "decision" in g:
+            rx, ry, rw, rh = g["decision"]
+            if hit.decision == "accept":
+                label = "已接受 · 撤销" if hit.revision_undoable else "已接受"
+                button(g["decision"], label, fill=0xEDF7F2, border=0x23715A, ink=0x23715A)
+            else:
+                button(g["decision"], "已拒绝", fill=0xF5F7FA, border=0xE1E7EF, ink=0x53647A)
+        elif "variants_hint" in g:
+            # 按下"接受并修订"之后：先一行提示，再把方案列成长方形按钮（和上面按钮同款）
+            hx, hy, hw, hh = g["variants_hint"]
+            painter.setFont(QFont("Microsoft YaHei", 8))
             painter.setPen(QColor(83, 100, 122))
-            painter.drawText(rejected, Qt.AlignCenter, "已拒绝")
-            return
+            if hit.ai_state == "asking":
+                hint = "正在请 AI 按修改方向生成条款…"
+            elif hit.variants:
+                hint = f"选一个方案替换原文（共 {len(hit.variants)} 个 · 悬停看全文）"
+            elif hit.ai_state == "failed":
+                hint = "AI 没能给出条款，可点上方『询问 AI 助手』重试"
+            else:
+                hint = "没有可直接替换的条款（ContractMind 只给了修改方向）"
+            painter.drawText(QRectF(hx, hy, hw, hh), Qt.AlignVCenter | Qt.AlignLeft,
+                             _elide(painter, hint, hw))
+            for i in range(1, min(len(hit.variants), self.MAX_VARIANTS) + 1):
+                key = f"variant{i}"
+                if key not in g:
+                    continue
+                label = str((hit.variants[i - 1] or {}).get("label") or "")
+                hovered = bool(self._hover_variant == (hit.hit_id, i))
+                button(g[key], f"方案{i} · {label}" if label else f"方案{i}",
+                       fill=0xEEF3FE if hovered else 0xFFFFFF,
+                       border=0x2457D6 if hovered else 0xE1E7EF,
+                       ink=0x2457D6, bold=hovered)
+            if "variants_cancel" in g:
+                button(g["variants_cancel"], "取消（返回）", fill=0xF5F7FA, border=0xE1E7EF, ink=0x53647A)
+        elif "m3" in g:
+            rx, ry, rw, rh = g["m3"]
+            half = (rw - 8) // 2
+            button((rx, ry, half, rh), "拒绝", fill=0xFFFFFF, border=0xE1E7EF, ink=0x53647A)
+            if len(hit.variants) > 1:
+                label = "接受并修订 ▸"
+            elif len(hit.variants) == 1:
+                label = "接受并修订"
+            else:
+                # 只有修改方向、没有可替换条款时，别假装能"接受修订"——先去要一条真正的条款
+                label = "让 AI 按方向写条款"
+            button((rx + half + 8, ry, half, rh), label, fill=0x2457D6, border=0, ink=0xFFFFFF)
 
-        btn_w = (w - pad * 2 - 8) // 2
-        reject = QRectF(x + pad, btn_y, btn_w, btn_h)
-        accept = QRectF(x + pad + btn_w + 8, btn_y, btn_w, btn_h)
-        painter.setBrush(QColor(255, 255, 255))
-        painter.setPen(QPen(QColor(225, 231, 239), 1))
-        painter.drawRoundedRect(reject, 6, 6)
-        painter.setPen(QColor(83, 100, 122))
-        painter.drawText(reject, Qt.AlignCenter, "拒绝")
+        if "feedback" in g:
+            fx, fy, fw, fh = g["feedback"]
+            third = (fw - 12) // 3
+            chosen = hit.fb_note
+            button((fx, fy, third, fh), "正确",
+                   fill=0xEDF7F2 if (hit.decision is None and "正确" in chosen) else 0xFFFFFF,
+                   border=0x23715A, ink=0x23715A)
+            button((fx + third + 6, fy, third, fh), "误报",
+                   fill=0xFFFFFF, border=0xE1E7EF, ink=0x53647A)
+            button((fx + (third + 6) * 2, fy, third, fh), "修正",
+                   fill=0xFFFFFF, border=0xE1E7EF, ink=0x53647A)
 
-        painter.setBrush(QColor(36, 87, 214))
-        painter.setPen(Qt.NoPen)
-        painter.drawRoundedRect(accept, 6, 6)
-        painter.setPen(QColor(255, 255, 255))
-        painter.drawText(accept, Qt.AlignCenter, "接受并修订")
+        mx, my, mw, mh = g["main"]
+        half = (mw - 8) // 2
+        button((mx, my, half, mh), "收起 ▴" if hit.expanded else "展开 ▾",
+               fill=0xFFFFFF, border=0xE1E7EF, ink=0x2457D6, bold=True)
+        ai_label = {"asking": "询问中…", "done": "再问一次", "failed": "重试 AI"}.get(hit.ai_state, "询问 AI 助手")
+        button((mx + half + 8, my, half, mh), ai_label,
+               fill=0xFFFFFF, border=0xDCE6F8, ink=0x2457D6)
 
     def _draw_status_chip(self, painter: QPainter) -> None:
-        text = f"ContractSentinel · {self.status_text} · {len(self.hits)} 条"
+        text = f"ContractSentinel · {self.status_text}"
         font = QFont("Microsoft YaHei", 8)
         painter.setFont(font)
-        w = painter.fontMetrics().horizontalAdvance(text) + 20
-        chip = QRectF(self.width() - w - 14, 14, w, 24)
+        # 虚拟桌面顶部可能在副屏负坐标；状态条须落在当前文档所在屏幕内。
+        anchor = getattr(self, "status_anchor", None)
+        monitor = self.display.monitor_at(*anchor) if anchor else self.display.primary
+        ml, mt, mw, mh = self._to_logical_rect(monitor.work)
+        w = min(painter.fontMetrics().horizontalAdvance(text) + 20, max(180, mw - 28))
+        chip = QRectF(ml + mw - w - 14, mt + 14, w, 26)
         painter.setPen(QPen(QColor(225, 231, 239), 1))
         painter.setBrush(QColor(255, 255, 255, 235))
         painter.drawRoundedRect(chip, 12, 12)
         painter.setPen(QColor(22, 37, 59))
-        painter.drawText(chip, Qt.AlignCenter, text)
+        painter.drawText(chip, Qt.AlignCenter, _elide(painter, text, int(w - 20)))
 
     # ------------------------------------------------------------------ 交互
     def mousePressEvent(self, event) -> None:  # noqa: N802
@@ -900,6 +1384,31 @@ def _elide(painter: QPainter, text: str, max_width: int) -> str:
     while out and metrics.horizontalAdvance(out + "…") > max_width:
         out = out[:-1]
     return out + "…"
+
+
+def _elide_lines(painter: QPainter, text: str, width: int, max_lines: int) -> str:
+    """把多行正文收尾到"最多 max_lines 行"——超出部分用省略号，**绝不裁半句**。
+
+    展开卡片上各段的字数是不可控的（对方给的潜在影响/建议、AI 的回答都可能很长），
+    以前直接 drawText 进固定高度，第二行以后就被切掉了，看起来就是"展开是坏的"。
+    """
+    text = text or ""
+    if not text:
+        return ""
+    metrics = painter.fontMetrics()
+    flags = int(Qt.TextWordWrap) | int(Qt.AlignTop)
+    line_h = max(1, metrics.lineSpacing())
+    if metrics.boundingRect(QRect(0, 0, width, 10000), flags, text).height() <= max_lines * line_h:
+        return text
+    lo, hi = 0, len(text)
+    while lo < hi:                                  # 二分找"加省略号后仍放得下"的最长前缀
+        mid = (lo + hi + 1) // 2
+        probe = text[:mid].rstrip() + "…"
+        if metrics.boundingRect(QRect(0, 0, width, 10000), flags, probe).height() <= max_lines * line_h:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo].rstrip() + "…"
 
 
 class OverlayApp:

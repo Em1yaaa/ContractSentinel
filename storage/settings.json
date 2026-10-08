@@ -60,28 +60,30 @@
                        "revision_mode":  "cover",
                        "exclude_from_capture":  true,
                        "allow_capture":  true,
-                       "border_width":  1.0,
-                       "border_alpha":  222,
+                       "border_width":  1.5,
+                       "border_alpha":  232,
                        "hover_alpha":  255,
-                       "hover_grace_ms":  368,
+                       "hover_grace_ms":  112,
                        "hover_pad_x":  12,
-                       "hover_pad_y":  14,
+                       "hover_pad_y":  5,
                        "annotations_visible":  true,
                        "keyword_marks":  false,
                        "hover_cards":  true,
                        "hide_hotkey":  "F8",
+                       "rescan_hotkey":  "F9",
                        "icon_pos":  [
-                                        2452,
-                                        213
+                                        1381,
+                                        628
                                     ]
                    },
     "sync":  {
                  "enabled":  false,
-                 "contractmind_base_url":  "http://127.0.0.1:8000/api/v1",
+                 "contractmind_base_url":  "http://127.0.0.1:8001/api/v1",
+                 "contractmind_root":  "",
+                 "last_username":  "admin",
                  "pull_rules":  true,
                  "report_results":  false,
-                 "archive_contracts":  true,
-                 "contractmind_root":  ""
+                 "archive_contracts":  true
              },
     "version":  1
 }

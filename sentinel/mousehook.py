@@ -25,7 +25,10 @@ kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 WH_MOUSE_LL = 14
 WM_LBUTTONDOWN = 0x0201
 WM_RBUTTONDOWN = 0x0204
+WM_RBUTTONUP = 0x0205
 WM_MBUTTONDOWN = 0x0207
+WM_MOUSEWHEEL = 0x020A
+WM_MOUSEHWHEEL = 0x020E
 
 LRESULT = ctypes.c_ssize_t
 
@@ -66,9 +69,11 @@ class MouseHook:
         self,
         on_right_down: Callable[[int, int], bool] | None = None,
         on_left_down: Callable[[int, int], bool] | None = None,
+        on_scroll: Callable[[int, int], None] | None = None,
     ):
         self.on_right_down = on_right_down
         self.on_left_down = on_left_down
+        self.on_scroll = on_scroll
         self._hook: int = 0
         self._proc = None                 # 必须持有引用，否则回调会被 GC 掉
         self._watchdog = None
@@ -76,6 +81,7 @@ class MouseHook:
         self.reinstalls = 0               # 体检重装次数（>0 说明钩子确实被系统摘掉过）
         self.events = 0                   # 收到的事件数（用于自检）
         self.swallowed = 0
+        self._swallow_right_up = False    # 刚吞了右键按下 → 把随之而来的抬起也吞掉（浏览器菜单在抬起时弹）
         self.last_error = 0
 
     # ------------------------------------------------------------------ 回调
@@ -85,11 +91,24 @@ class MouseHook:
                 info = ctypes.cast(l_param, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
                 x, y = int(info.pt.x), int(info.pt.y)
                 self.events += 1
-                if w_param == WM_RBUTTONDOWN and self.on_right_down is not None:
+                if w_param in (WM_MOUSEWHEEL, WM_MOUSEHWHEEL) and self.on_scroll is not None:
+                    self.on_scroll(x, y)  # Observe only; never consume document scrolling.
+                elif w_param == WM_RBUTTONDOWN and self.on_right_down is not None:
                     if self.on_right_down(x, y):
                         self.swallowed += 1
-                        return 1                  # 吞掉：不要弹 WPS 的右键菜单
+                        # 光吞 DOWN 不够：**浏览器/Electron 是在 UP 上弹右键菜单的**
+                        # （Windows 由 RBUTTONUP 派生 WM_CONTEXTMENU），所以记个标记，
+                        # 把紧随其后的 UP 一起吞掉——否则 Edge 上点框会同时弹出网页菜单。
+                        self._swallow_right_up = True
+                        return 1                  # 吞掉：不要弹右键菜单
+                    self._swallow_right_up = False
+                elif w_param == WM_RBUTTONUP:
+                    if self._swallow_right_up:
+                        self._swallow_right_up = False
+                        self.swallowed += 1
+                        return 1
                 elif w_param == WM_LBUTTONDOWN and self.on_left_down is not None:
+                    self._swallow_right_up = False
                     if self.on_left_down(x, y):
                         self.swallowed += 1
                         return 1
