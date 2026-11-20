@@ -16,6 +16,8 @@ import ctypes
 import ctypes.wintypes as wt
 import time
 
+import numpy as _np
+
 from . import winapi
 
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
@@ -26,7 +28,7 @@ BI_RGB = 0
 DIB_RGB_COLORS = 0
 PW_CLIENTONLY = 0x00000001
 PW_RENDERFULLCONTENT = 0x00000002
-CAPTUREBLT = 0x40000000
+CAPTUREBLT = 0x00400000
 
 
 class BITMAPINFOHEADER(ctypes.Structure):
@@ -107,6 +109,9 @@ def bind() -> None:
     gdi32.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
     gdi32.BitBlt.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                              wt.HDC, ctypes.c_int, ctypes.c_int, wt.DWORD]
+    gdi32.StretchBlt.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                 wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.DWORD]
+    gdi32.SetStretchBltMode.argtypes = [wt.HDC, ctypes.c_int]
     gdi32.GetDIBits.argtypes = [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p,
                                 ctypes.POINTER(BITMAPINFO), wt.UINT]
     gdi32.DeleteObject.argtypes = [wt.HGDIOBJ]
@@ -141,11 +146,13 @@ def _cleanup(hdc_screen, hwnd_for_dc, hdc_mem, hbmp, old) -> None:
     user32.ReleaseDC(hwnd_for_dc, hdc_screen)
 
 
-def capture_rect(x: int, y: int, w: int, h: int, captureblt: bool = True) -> Frame:
+def capture_rect(x: int, y: int, w: int, h: int, captureblt: bool = False) -> Frame:
     """GDI BitBlt 采集屏幕矩形（物理像素坐标）。
 
-    captureblt=True 会连分层/合成窗口一起采集。本机 4K 实测（前台为 GPU 合成的窗口）：
-    带 CAPTUREBLT ≈63–74ms，不带 ≈72–98ms 且抖动更大；故默认开启。
+    默认 captureblt=False（纯 SRCCOPY）：读 DWM 合成后的真实桌面——即用户看到的画面。
+    2026-11-12 显示设置变更后（4K→双 2560×1440）实测：CAPTUREBLT 路径对 GPU 合成
+    表面返回纯白（驱动/DWM 状态异常），而纯 SRCCOPY 正常；且纯 SRCCOPY 天然排除
+    分层窗口（含本程序自己的覆盖层），避免自反馈。captureblt=True 保留为选项。
     两种方式都远慢于目标通道 WGC（见 docs/05 V1），GDI 仅作兜底。
     """
     if w <= 0 or h <= 0:
@@ -165,28 +172,31 @@ def capture_rect(x: int, y: int, w: int, h: int, captureblt: bool = True) -> Fra
     return Frame(data, w, h, (x, y, x + w, y + h), (time.perf_counter() - start) * 1000.0)
 
 
-def capture_thumbnail(x: int, y: int, w: int, h: int, width=256, height=192) -> Frame:
-    """Observe the whole viewport without reading a multi-megabyte full frame."""
-    if min(w, h, width, height) <= 0:
-        raise ValueError("Invalid thumbnail dimensions")
+def capture_rect_ds(x: int, y: int, w: int, h: int, scale: float = 0.5, captureblt: bool = False) -> Frame:
+    """降采样采集：StretchBlt 把屏幕区域直接缩放到 w*scale × h*scale 的内存位图再读出。
+
+    2026-11-12 延迟优化：高频跟随探针只需要"行均值剖面"，不需要像素级锐度。
+    本机实测 800×560 全分辨率 BitBlt+GetDIBits ≈ 19ms，半分辨率 StretchBlt 显著更低。
+    返回 Frame 的 rect 仍是原屏幕区域 (x,y,x+w,y+h)，width/height 为缩放后尺寸。
+    """
+    if w <= 0 or h <= 0:
+        raise ValueError(f"非法矩形尺寸: {w}x{h}")
     bind()
-    gdi32.StretchBlt.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                                ctypes.c_int, wt.HDC, ctypes.c_int, ctypes.c_int,
-                                ctypes.c_int, ctypes.c_int, wt.DWORD]
-    gdi32.SetStretchBltMode.argtypes = [wt.HDC, ctypes.c_int]
+    dw = max(1, int(round(w * scale)))
+    dh = max(1, int(round(h * scale)))
     start = time.perf_counter()
-    screen = user32.GetDC(None)
-    mem, bmp, old = _new_bitmap(screen, width, height)
+    hdc_screen = user32.GetDC(None)
+    hdc_mem, hbmp, old = _new_bitmap(hdc_screen, dw, dh)
+    gdi32.SetStretchBltMode(hdc_mem, 0x43)  # COLORONCOLOR：彩色降采样不用黑白抖动
+    flags = SRCCOPY | (CAPTUREBLT if captureblt else 0)
     try:
-        gdi32.SetStretchBltMode(mem, 4)  # HALFTONE: preserve thin text when downsampling.
-        if not gdi32.StretchBlt(mem, 0, 0, width, height, screen, x, y, w, h,
-                              SRCCOPY | CAPTUREBLT):
-            raise OSError("Thumbnail capture failed")
-        data = _read_pixels(mem, bmp, width, height)
+        ok = gdi32.StretchBlt(hdc_mem, 0, 0, dw, dh, hdc_screen, x, y, w, h, flags)
+        if not ok:
+            raise OSError("StretchBlt 失败（可能是受保护内容或远程桌面）")
+        data = _read_pixels(hdc_mem, hbmp, dw, dh)
     finally:
-        _cleanup(screen, None, mem, bmp, old)
-    return Frame(data, width, height, (x, y, x+w, y+h),
-                 (time.perf_counter()-start)*1000)
+        _cleanup(hdc_screen, None, hdc_mem, hbmp, old)
+    return Frame(data, dw, dh, (x, y, x + w, y + h), (time.perf_counter() - start) * 1000.0)
 
 
 # --------------------------------------------------------------------------- 自污染屏蔽
@@ -209,10 +219,12 @@ def mask_regions(frame: Frame, rects, fill: tuple[int, int, int] | None = None) 
     buf = bytearray(frame.data)
     stride = frame.width * 4
     for rx0, ry0, rx1, ry1 in rects:
-        x0 = max(0, min(frame.width, rx0 - fx0))
-        x1 = max(0, min(frame.width, rx1 - fx0))
-        y0 = max(0, min(frame.height, ry0 - fy0))
-        y1 = max(0, min(frame.height, ry1 - fy0))
+        # 2026-11-13 凌晨修：框坐标经 HF 跟踪 EMA 后会变 float，bytes*float / range(float)
+        # 直接 TypeError（_cycle 每 400ms 崩一次、遥测静默死亡——滚动之后必现）。
+        x0 = int(max(0, min(frame.width, rx0 - fx0)))
+        x1 = int(max(0, min(frame.width, rx1 - fx0)))
+        y0 = int(max(0, min(frame.height, ry0 - fy0)))
+        y1 = int(max(0, min(frame.height, ry1 - fy0)))
         if x1 <= x0 or y1 <= y0:
             continue
         row = bytes((b, g, r, 255)) * (x1 - x0)
@@ -256,34 +268,32 @@ def capture_window(hwnd: int, client_only: bool = False, full_content: bool = Tr
 # --------------------------------------------------------------------------- 指纹
 
 def region_signature(bgra: bytes, width: int, height: int, cols: int = 32, rows: int = 18) -> bytes:
-    """把一帧降采样成 cols×rows 的灰度均值指纹（用于变化检测，不做像素级比较）。"""
+    """把一帧降采样成 cols×rows 的灰度均值指纹（用于变化检测，不做像素级比较）。
+
+    2026-11-12 晚：numpy 向量化。原实现每格纯 Python 采 4 点，64×36 网格要 3-6ms；
+    现改为整格均值（reshape+mean，~0.5ms）。算法从「4 点采样」变为「全格均值」，
+    指纹更平滑、距离绝对值略小——阈值在 exp81 里实测校准。
+    """
     if width <= 0 or height <= 0 or not bgra:
         return b""
-    step_x = max(1, width // cols)
-    step_y = max(1, height // rows)
-    stride = width * 4
-    sig = bytearray(cols * rows)
-    for gy in range(rows):
-        y0 = gy * step_y
-        y1 = min(height, y0 + step_y)
-        for gx in range(cols):
-            x0 = gx * step_x
-            x1 = min(width, x0 + step_x)
-            total = 0
-            n = 0
-            for y in range(y0, y1, max(1, (y1 - y0) // 4 or 1)):
-                row = y * stride
-                for x in range(x0, x1, max(1, (x1 - x0) // 4 or 1)):
-                    i = row + x * 4
-                    # BGRA -> 近似亮度
-                    total += (bgra[i] * 29 + bgra[i + 1] * 150 + bgra[i + 2] * 77) >> 8
-                    n += 1
-            sig[gy * cols + gx] = (total // n) if n else 0
-    return bytes(sig)
+    arr = _np.frombuffer(bgra, dtype=_np.uint8).reshape(height, width, 4)
+    # BGRA -> 近似亮度（权重 29/150/77，>>8）；int32 防溢出
+    lum = ((_np.asarray(arr[:, :, 0], dtype=_np.int32) * 29
+            + _np.asarray(arr[:, :, 1], dtype=_np.int32) * 150
+            + _np.asarray(arr[:, :, 2], dtype=_np.int32) * 77) >> 8)
+    bh = height // rows
+    bw = width // cols
+    if bh < 1 or bw < 1:
+        return b""
+    trimmed = lum[: bh * rows, : bw * cols]
+    sig = trimmed.reshape(rows, bh, cols, bw).mean(axis=(1, 3))
+    return _np.clip(sig, 0, 255).astype(_np.uint8).tobytes()
 
 
 def signature_distance(a: bytes, b: bytes) -> float:
-    """归一化平均绝对差（0 = 完全相同，1 = 差异极大）。"""
+    """归一化平均绝对差（0 = 完全相同，1 = 差异极大）。numpy 版。"""
     if not a or not b or len(a) != len(b):
         return 1.0
-    return sum(abs(x - y) for x, y in zip(a, b)) / (len(a) * 255.0)
+    da = _np.frombuffer(a, dtype=_np.uint8).astype(_np.int16)
+    db = _np.frombuffer(b, dtype=_np.uint8).astype(_np.int16)
+    return float(_np.abs(da - db).mean() / 255.0)

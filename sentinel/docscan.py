@@ -40,7 +40,7 @@ MIN_SEGMENT_CHARS = 8
 # v2：`read_file_text` 早先把段落换行丢了（整篇粘成一行 → 每条 evidence 都退化成文档开头），
 #     修好后证据按行取、结论与 v1 不同，且指纹是按去空白全文算的**认不出这个变化**，
 #     所以必须靠版本号让 v1 的记录失效。
-STORE_FORMAT = 3  # 同义表述匹配更新，旧的零命中缓存须重新筛选
+STORE_FORMAT = 2
 
 
 def _norm(text: str) -> str:
@@ -184,7 +184,7 @@ class DocFinding:
             clause_index=index,
             clause_number=clause,
             clause_text=str(risk.get("original_clause") or evidence),
-            evidence=evidence or str(risk.get("original_clause") or ""),
+            evidence=evidence or clause,
             level=str(risk.get("risk_level") or "MEDIUM").upper(),
             risk_type=rtype,
             risk_name=name,
@@ -373,20 +373,15 @@ class FindingLibrary:
         try:
             payload = json.dumps([f.to_store() for f in findings], ensure_ascii=False)
             with self._session() as conn:
-                archived = conn.execute(
-                    "SELECT archived_id, archived_at FROM doc_library "
-                    "WHERE fingerprint=? AND archived_id>0 ORDER BY archived_at DESC LIMIT 1",
-                    (fingerprint,),
-                ).fetchone() or (0, 0)
                 conn.execute(
                     "INSERT INTO doc_library "
-                    "(fingerprint, rules_version, format, title, path, hits, findings, scanned_at, reused, archived_id, archived_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,0,?,?) "
+                    "(fingerprint, rules_version, format, title, path, hits, findings, scanned_at, reused) "
+                    "VALUES (?,?,?,?,?,?,?,?,0) "
                     "ON CONFLICT(fingerprint, rules_version, format) DO UPDATE SET "
                     "title=excluded.title, path=excluded.path, hits=excluded.hits, "
                     "findings=excluded.findings, scanned_at=excluded.scanned_at",
                     (fingerprint, rules_version, STORE_FORMAT, title, path,
-                     len(findings), payload, time.time(), archived[0], archived[1]),
+                     len(findings), payload, time.time()),
                 )
             self.writes += 1
             return True
@@ -429,8 +424,8 @@ class FindingLibrary:
             with self._session() as conn:
                 row = conn.execute(
                     "SELECT archived_id FROM doc_library "
-                    "WHERE fingerprint=? AND archived_id>0 ORDER BY archived_at DESC LIMIT 1",
-                    (fingerprint,),
+                    "WHERE fingerprint=? AND rules_version=? AND format=?",
+                    (fingerprint, rules_version, STORE_FORMAT),
                 ).fetchone()
                 return int(row[0] or 0) if row else 0
         except Exception:
@@ -486,7 +481,6 @@ class DocumentScanner:
         # 这里就通过这个回调直接取该合同的后台结论（见 findings_for(contract_id=...)）
         self.remote_resolver = None
         self._remote_contract: dict[str, int] = {}
-        self._remote_cache: dict[tuple[str, int], tuple[float, list[DocFinding] | None]] = {}
         # "按正文认领合同"：库里没有后台结论时，拿正文去后台比对（WPS 里打开的合同
         # 可能是在网页上传的，指纹对不上，但正文是同一份）。回调签名 (text) -> (cid, score, note)
         self.contract_matcher = None
@@ -517,14 +511,6 @@ class DocumentScanner:
         而且空文档时累积到的其实是窗口界面文字，入库毫无意义。
         """
         key = self._key(text)
-        self.last_remote_contract = 0
-        # 本地归档的精确指纹优先于正文相似度，避免相似模板认领到其他合同。
-        remote_info = self.library.remote_info(key) if key else {}
-        exact_id = (self.library.archived_id(key, str(self.version or ""))
-                    or int(remote_info.get("contract_id") or 0)) if key else 0
-        contract_id = contract_id or exact_id
-        if exact_id:
-            self.last_match_note = f"精确归档指纹对应合同 #{exact_id}"
         if contract_id:
             remote = self._remote_for_contract(int(contract_id), key, title)
             if remote is not None:
@@ -538,7 +524,7 @@ class DocumentScanner:
         # 典型场景：合同是在 ContractMind 网页里上传的，之后在 WPS 里打开同一份文件——
         # 文件指纹对不上（网页解析的正文 vs COM 读到的正文），但正文内容是一致的。
         # 匹配到就直接采用它的后台结论，而不是自己按规则再猜一遍（用户要求"就着系统来"）。
-        matched = self._match_contract(text, key) if key and not contract_id and not remote_info else 0
+        matched = self._match_contract(text, key) if key else 0
         if matched:
             remote = self._remote_for_contract(matched, key, title)
             if remote is not None:
@@ -548,14 +534,6 @@ class DocumentScanner:
                 self.last_remote_contract = int(matched)
                 self.last_source = "contractmind"
                 return remote
-        # 空列表也是已完成审核的有效结果。元信息区分“零风险”和“没有结果”。
-        if remote_info:
-            remote = self.library.get_remote(key)
-            self._cache_key, self._cache = key, remote
-            self.last_remote_id = self.last_fingerprint = key
-            self.last_remote_contract = int(remote_info.get("contract_id") or 0)
-            self.last_source = "contractmind"
-            return remote
         if key and key == self._cache_key:
             self.last_source = "memory"
             # 后台结论可能在缓存之后才到（归档完才有），所以每轮都查一下库；
@@ -642,28 +620,24 @@ class DocumentScanner:
         """指定合同号时，直接拿该合同的后台结论（并记住指纹→合同号，避免重复拉取）。"""
         if self.remote_resolver is None:
             return None
-        cache_id = (key, int(contract_id))
-        cached = self._remote_cache.get(cache_id)
-        ttl = 30.0 if cached and cached[1] is not None else 5.0
-        if cached and time.monotonic() - cached[0] < ttl:
-            return cached[1]
+        if key and self._remote_contract.get(key) == contract_id and self._cache:
+            return self._cache
         try:
             findings = self.remote_resolver(contract_id)
         except Exception:
             return None
-        self._remote_cache[cache_id] = (time.monotonic(), findings)
         if findings is None:
             return None
         findings = list(findings)
         self.last_remote_contract = int(contract_id)
         if key:
+            first_time = key not in self._remote_contract
             self._remote_contract[key] = contract_id
-            try:
-                self.library.put_remote(key, contract_id, findings, title=title)
-            except Exception:
-                pass
-        if len(self._remote_cache) > 200:
-            self._remote_cache.pop(next(iter(self._remote_cache)))
+            if first_time:
+                try:
+                    self.library.put_remote(key, contract_id, findings, title=title)
+                except Exception:
+                    pass
         return findings
 
     # ------------------------------------------------------------------ 内部

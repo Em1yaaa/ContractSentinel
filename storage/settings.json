@@ -33,7 +33,7 @@
                                                "Microsoft.Photos.exe",
                                                "dllhost.exe"
                                            ],
-                    "include_images":  true,
+                    "include_images":  false,
                     "pause_on_password_field":  true,
                     "poll_interval_ms":  400,
                     "change_threshold":  0.02,
@@ -61,29 +61,64 @@
                        "exclude_from_capture":  true,
                        "allow_capture":  true,
                        "border_width":  1.5,
-                       "border_alpha":  232,
+                       "border_alpha":  236,
                        "hover_alpha":  255,
-                       "hover_grace_ms":  112,
+                       "hover_grace_ms":  550,
                        "hover_pad_x":  12,
-                       "hover_pad_y":  5,
+                       "hover_pad_y":  14,
                        "annotations_visible":  true,
                        "keyword_marks":  false,
-                       "hover_cards":  true,
-                       "hide_hotkey":  "F8",
+                       "hover_cards":  false,
+                       "hide_hotkey":  "Ctrl+Alt+H",
                        "rescan_hotkey":  "F9",
                        "icon_pos":  [
-                                        1381,
-                                        628
-                                    ]
+                                        1338,
+                                        365
+                                    ],
+                       "experimental_enabled":  true,
+                       "panel_widgets":  {
+                                             "action_bar":  {
+                                                                "enabled":  true,
+                                                                "height":  91
+                                                            },
+                                             "contractmind":  {
+                                                                  "enabled":  true
+                                                              },
+                                             "doc_score":  {
+                                                               "enabled":  true,
+                                                               "height":  49
+                                                           },
+                                             "footer":  {
+                                                            "enabled":  true
+                                                        },
+                                             "library":  {
+                                                             "enabled":  true
+                                                         },
+                                             "risks":  {
+                                                           "enabled":  true
+                                                       },
+                                             "settings":  {
+                                                              "enabled":  true
+                                                          }
+                                         }
                    },
     "sync":  {
-                 "enabled":  false,
+                 "enabled":  true,
                  "contractmind_base_url":  "http://127.0.0.1:8001/api/v1",
                  "contractmind_root":  "",
-                 "last_username":  "admin",
                  "pull_rules":  true,
                  "report_results":  false,
                  "archive_contracts":  true
              },
+    "agent":  {
+                  "enabled":  true,
+                  "autonomy_tier":  2,
+                  "auto_archive":  false,
+                  "auto_threshold":  0.85,
+                  "ask_threshold":  0.6,
+                  "archive_match_min":  0.8,
+                  "second_opinion":  true,
+                  "skills_enabled":  true
+              },
     "version":  1
 }

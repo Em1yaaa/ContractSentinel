@@ -154,7 +154,15 @@ def frame_bounds(hwnd: int) -> tuple[int, int, int, int]:
 
 
 def client_rect_screen(hwnd: int) -> tuple[tuple[int, int], tuple[int, int]]:
-    """客户区：返回 ((屏幕 x, 屏幕 y), (宽, 高))，均为物理像素。"""
+    """客户区：返回 ((屏幕 x, 屏幕 y), (宽, 高))，均为物理像素。
+
+    2026-11-12 晚复盘：本组件进程是 DPI-aware（Qt 启动时设为 PMv2），
+    GetClientRect/ClientToScreen/GetWindowRect 在本进程里拿到的**已经是物理像素**
+    （本机 150% 缩放：WPS 客户区 (5658,324,1923,1540)，与 DWM 扩展边框一致）。
+    曾误以为返回 100% 逻辑坐标而按 dpi/96 再乘一次 → 双重缩放 2.25×，
+    采样点飞出屏幕、可见性判定失败（框永远不出现）。已还原为不缩放。
+    注意：用 DPI-unaware 的探针脚本量到的 (3772,216) 是虚拟化视角，别据此再缩放。
+    """
     rc = RECT()
     user32.GetClientRect(hwnd, ctypes.byref(rc))
     origin = POINT(rc.left, rc.top)
@@ -442,44 +450,6 @@ class CpuSampler:
 # --------------------------------------------------------------------------- 单实例保护
 
 _single_instance_handles: list[int] = []
-
-
-class PanelWakeup:
-    """A second launch opens the existing panel without starting another OCR loop."""
-    name = "Local\\ContractSentinelOpenPanel"
-
-    @staticmethod
-    def _bind():
-        kernel32.CreateEventW.restype = wt.HANDLE
-        kernel32.CreateEventW.argtypes = [ctypes.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR]
-        kernel32.OpenEventW.restype = wt.HANDLE
-        kernel32.OpenEventW.argtypes = [wt.DWORD, wt.BOOL, wt.LPCWSTR]
-        kernel32.SetEvent.argtypes = [wt.HANDLE]
-        kernel32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
-        kernel32.CloseHandle.argtypes = [wt.HANDLE]
-
-    def __init__(self):
-        self._bind()
-        self.handle = kernel32.CreateEventW(None, False, False, self.name)
-
-    def consume(self):
-        return bool(self.handle and kernel32.WaitForSingleObject(self.handle, 0) == 0)
-
-    @classmethod
-    def request(cls):
-        cls._bind()
-        handle = kernel32.OpenEventW(0x0002, False, cls.name)
-        if handle:
-            try:
-                return bool(kernel32.SetEvent(handle))
-            finally:
-                kernel32.CloseHandle(handle)
-        return False
-
-    def close(self):
-        if self.handle:
-            kernel32.CloseHandle(self.handle)
-            self.handle = None
 
 
 def acquire_single_instance(name: str = "ContractSentinelOverlay") -> bool:

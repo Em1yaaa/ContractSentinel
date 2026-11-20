@@ -136,9 +136,16 @@ def find_evidence_regions(
 
     # 候选锚行：优先"证据开头所在行"，再补上"被证据包含且较长的行"；按覆盖率挑最好的
     candidates: list[int] = []
-    head = target[:12]
-    if len(head) >= 6:
-        candidates += [k for k in order if head in texts[k]]
+    # 2026-11-20：缩放重排时每行更短，证据开头 12 字可能被拆到两行 → 锚行永远找不到。
+    # 逐级缩短头部再试，找到就用（短头仍足够唯一）；再配合下方 grow 的相邻行吸收。
+    for _hl in (12, 10, 8, 6, 5):
+        if len(target) < _hl:
+            continue
+        _h = target[:_hl]
+        _hit_lines = [k for k in order if _h in texts[k]]
+        if _hit_lines:
+            candidates += _hit_lines
+            break
     candidates += [k for k in order if len(texts[k]) >= 6 and texts[k] in target]
     seen: set[int] = set()
     best: tuple[list[int], float] | None = None

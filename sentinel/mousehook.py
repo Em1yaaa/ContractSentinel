@@ -28,7 +28,9 @@ WM_RBUTTONDOWN = 0x0204
 WM_RBUTTONUP = 0x0205
 WM_MBUTTONDOWN = 0x0207
 WM_MOUSEWHEEL = 0x020A
-WM_MOUSEHWHEEL = 0x020E
+
+# 2026-11-20 01:37：只关心这几类消息；其余（移动/抬起/滚轮）在回调里零成本放行。
+_WANTED_MSGS = frozenset({WM_RBUTTONDOWN, WM_RBUTTONUP, WM_LBUTTONDOWN})
 
 LRESULT = ctypes.c_ssize_t
 
@@ -69,11 +71,13 @@ class MouseHook:
         self,
         on_right_down: Callable[[int, int], bool] | None = None,
         on_left_down: Callable[[int, int], bool] | None = None,
-        on_scroll: Callable[[int, int], None] | None = None,
+        on_wheel: Callable[[int, int, int], None] | None = None,
     ):
         self.on_right_down = on_right_down
         self.on_left_down = on_left_down
-        self.on_scroll = on_scroll
+        # 2026-11-19：滚轮观察（只通知、绝不吞）——给"跟着滚轮同步翻滚"用，
+        # 回调里只做点命中+累加，微秒级返回，不违反低级钩子的时效约束。
+        self.on_wheel = on_wheel
         self._hook: int = 0
         self._proc = None                 # 必须持有引用，否则回调会被 GC 掉
         self._watchdog = None
@@ -86,14 +90,16 @@ class MouseHook:
 
     # ------------------------------------------------------------------ 回调
     def _callback(self, n_code: int, w_param: int, l_param: int) -> int:
+        # 2026-11-20 01:37：**快路径**——低级钩子回调会阻塞全系统输入分发，
+        # 每多 1µs 鼠标手感就差一分。先按消息号过滤，无关事件直接放行（不解析结构体）。
+        if n_code < 0 or w_param not in _WANTED_MSGS:
+            return int(user32.CallNextHookEx(None, n_code, w_param, l_param))
         try:
             if n_code >= 0:
                 info = ctypes.cast(l_param, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
                 x, y = int(info.pt.x), int(info.pt.y)
                 self.events += 1
-                if w_param in (WM_MOUSEWHEEL, WM_MOUSEHWHEEL) and self.on_scroll is not None:
-                    self.on_scroll(x, y)  # Observe only; never consume document scrolling.
-                elif w_param == WM_RBUTTONDOWN and self.on_right_down is not None:
+                if w_param == WM_RBUTTONDOWN and self.on_right_down is not None:
                     if self.on_right_down(x, y):
                         self.swallowed += 1
                         # 光吞 DOWN 不够：**浏览器/Electron 是在 UP 上弹右键菜单的**
@@ -112,6 +118,7 @@ class MouseHook:
                     if self.on_left_down(x, y):
                         self.swallowed += 1
                         return 1
+                # 2026-11-20 01:37：滚轮观察已移除（零收益、却让每个滚轮事件进 Python 回调）。
         except Exception:
             pass                                  # 钩子里绝不抛异常
         return int(user32.CallNextHookEx(None, n_code, w_param, l_param))
@@ -200,3 +207,90 @@ class MouseHook:
 
     def __exit__(self, *exc) -> None:
         self.uninstall()
+
+
+class MousePoll:
+    """2026-11-20 方案 B：不装全局钩子，改用 GetAsyncKeyState 轮询（~16ms）。
+
+    为什么：低级钩子（WH_MOUSE_LL）回调阻塞全系统输入分发，鼠标发滞。
+    轮询不进系统输入链，鼠标手感正常。
+
+    代价（方案 B 固有限制）：
+      * **不能吞掉** WPS 自己的右键菜单 → 右键弹卡片时 WPS 菜单也会同时出现；
+      * 左键点击无法被拦截 → 卡片上按钮的点击会穿透到 WPS（卡片只可看、不可点）。
+    需要"能吞掉"请改用方案 C（覆盖层按框区域接收点击）。
+
+    用法与 MouseHook 一致：on_right_down(x, y) / on_left_down(x, y)，
+    返回值被忽略（轮询无法吞事件）。
+    """
+
+    VK_LBUTTON = 0x01
+    VK_RBUTTON = 0x02
+
+    def __init__(
+        self,
+        on_right_down: Callable[[int, int], bool] | None = None,
+        on_left_down: Callable[[int, int], bool] | None = None,
+        interval: float = 0.016,
+    ):
+        self.on_right_down = on_right_down
+        self.on_left_down = on_left_down
+        self.interval = interval
+        self.events = 0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> bool:
+        if self._thread is not None and self._thread.is_alive():
+            return True
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name="mouse-poll", daemon=True)
+        self._thread.start()
+        return True
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _cursor(self):
+        try:
+            pt = wt.POINT()
+            if not user32.GetCursorPos(ctypes.byref(pt)):
+                return None
+            return int(pt.x), int(pt.y)
+        except Exception:
+            return None
+
+    def _is_down(self, vk: int) -> bool:
+        try:
+            return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+        except Exception:
+            return False
+
+    def _loop(self) -> None:
+        prev_r = self._is_down(self.VK_RBUTTON)
+        prev_l = self._is_down(self.VK_LBUTTON)
+        while not self._stop.is_set():
+            try:
+                r = self._is_down(self.VK_RBUTTON)
+                l = self._is_down(self.VK_LBUTTON)
+                if r and not prev_r:
+                    c = self._cursor()
+                    if c is not None:
+                        self.events += 1
+                        try:
+                            if self.on_right_down is not None:
+                                self.on_right_down(c[0], c[1])
+                        except Exception:
+                            pass
+                if l and not prev_l:
+                    c = self._cursor()
+                    if c is not None:
+                        try:
+                            if self.on_left_down is not None:
+                                self.on_left_down(c[0], c[1])
+                        except Exception:
+                            pass
+                prev_r, prev_l = r, l
+            except Exception:
+                pass
+            time.sleep(self.interval)

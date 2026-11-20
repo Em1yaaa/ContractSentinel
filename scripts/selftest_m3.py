@@ -202,7 +202,7 @@ def main() -> int:
     # （`core/logging.py` 里 `ROOT / "logs" / "app.log"` 写死、不可配）。那是**它自己的行为**，
     # 不是我们改了它的东西，所以单独识别出来并在结果里说明；
     # 除此之外任何文件被动过，仍然算违反只读纪律。
-    own_log = re.compile(r"^logs[\\/](?:app\.log(?:\.\d+)?|backend\.(?:stdout|stderr)\.log)$")
+    own_log = re.compile(r"^logs[\\/]app\.log(\.\d+)?$")
     changed: list[str] = []
     own_logs: list[str] = []
     checked = 0

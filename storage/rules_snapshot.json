@@ -1,9 +1,9 @@
 {
-  "version": "75ea70fafcf9228d",
-  "fetched_at": 1791103268.8697197,
+  "version": "5276418fdc229e8b",
+  "fetched_at": 1795148872.2130413,
   "meta": {
     "source": "contractmind",
-    "base_url": "http://127.0.0.1:8000/api/v1",
+    "base_url": "http://127.0.0.1:8001/api/v1",
     "rule_count": 19,
     "standard_clause_count": 17,
     "system_status": {
@@ -12,22 +12,22 @@
       },
       "database": {
         "status": "CONNECTED",
-        "engine": "sqlite"
+        "engine": "mysql"
       },
       "llm": {
         "status": "CONNECTED",
-        "provider": "mock",
-        "model": "mock-keyword-v1",
+        "provider": "local",
+        "model": "Qwen3.8-27B-NVFP4",
         "capabilities": {
-          "supports_json": true,
-          "supports_vision": false,
-          "supports_streaming": false,
-          "supports_thinking": false,
+          "supports_json": false,
+          "supports_vision": true,
+          "supports_streaming": true,
+          "supports_thinking": true,
           "uses_max_completion_tokens": false,
-          "context_length": 32768
+          "context_length": 262144
         },
-        "mock": true,
-        "detail": "离线关键词演示，无网络调用"
+        "mock": false,
+        "detail": "模型列表接口检查；生成能力请点击测试"
       },
       "ocr": {
         "status": "READY",
@@ -44,10 +44,10 @@
         "detail": "OpenCV 候选检测已就绪；VLM 增强复核未启用"
       },
       "settings": {
-        "provider": "mock",
-        "model": "mock-keyword-v1",
-        "base_url": "offline",
-        "api_key_configured": false,
+        "provider": "local",
+        "model": "Qwen3.8-27B-NVFP4",
+        "base_url": "https://local-llm.example/v1",
+        "api_key_configured": true,
         "mock_fallback": false,
         "max_upload_size_mb": 30,
         "max_image_upload_count": 50,
@@ -74,8 +74,8 @@
         "risk_level_if_missing": "HIGH",
         "enabled": true,
         "id": 1,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_PAYMENT",
@@ -92,8 +92,8 @@
         "risk_level_if_missing": "MEDIUM",
         "enabled": true,
         "id": 2,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_ACCEPTANCE",
@@ -109,8 +109,8 @@
         "risk_level_if_missing": "MEDIUM",
         "enabled": true,
         "id": 3,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_LIABILITY",
@@ -127,8 +127,8 @@
         "risk_level_if_missing": "HIGH",
         "enabled": true,
         "id": 4,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_CAP",
@@ -146,8 +146,8 @@
         "risk_level_if_missing": "MEDIUM",
         "enabled": true,
         "id": 5,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_DISPUTE",
@@ -166,8 +166,8 @@
         "risk_level_if_missing": "MEDIUM",
         "enabled": true,
         "id": 6,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_FORCE",
@@ -183,8 +183,8 @@
         "risk_level_if_missing": "LOW",
         "enabled": true,
         "id": 7,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_CONFIDENTIAL",
@@ -200,8 +200,8 @@
         "risk_level_if_missing": "MEDIUM",
         "enabled": true,
         "id": 8,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_IP",
@@ -218,8 +218,8 @@
         "risk_level_if_missing": "HIGH",
         "enabled": true,
         "id": 9,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_DATA",
@@ -236,8 +236,8 @@
         "risk_level_if_missing": "HIGH",
         "enabled": true,
         "id": 10,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_CHANGE",
@@ -254,8 +254,8 @@
         "risk_level_if_missing": "MEDIUM",
         "enabled": true,
         "id": 11,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_TERMINATION",
@@ -272,8 +272,8 @@
         "risk_level_if_missing": "MEDIUM",
         "enabled": true,
         "id": 12,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_DELIVERY",
@@ -290,8 +290,8 @@
         "risk_level_if_missing": "MEDIUM",
         "enabled": true,
         "id": 13,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_EMPLOYMENT",
@@ -309,8 +309,8 @@
         "risk_level_if_missing": "HIGH",
         "enabled": true,
         "id": 14,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_NDA",
@@ -328,8 +328,8 @@
         "risk_level_if_missing": "MEDIUM",
         "enabled": true,
         "id": 15,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       },
       {
         "code": "STD_NOTICE",
@@ -346,8 +346,8 @@
         "risk_level_if_missing": "LOW",
         "enabled": true,
         "id": 16,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-11-11T20:56:25+08:00"
       },
       {
         "code": "STD_SIGN",
@@ -365,8 +365,8 @@
         "risk_level_if_missing": "MEDIUM",
         "enabled": true,
         "id": 17,
-        "created_at": "2026-10-04T16:09:32+08:00",
-        "updated_at": "2026-10-04T16:09:32+08:00"
+        "created_at": "2026-09-11T17:28:01+08:00",
+        "updated_at": "2026-09-11T17:28:01+08:00"
       }
     ]
   },
@@ -392,14 +392,14 @@
       "origin": "contractmind"
     },
     {
-      "code": "EXCESSIVE_LIQUIDATED_DAMAGES",
-      "name": "固定违约金比例过高",
+      "code": "EXCESSIVE_PENALTY",
+      "name": "违约金比例偏高",
       "category": "违约",
       "default_level": "HIGH",
       "keywords": [],
       "regex_pattern": "违约金[^。\\n]{0,30}?(?:[3-9]\\d|1\\d{2})\\s*[%％]",
       "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
-      "suggestion_template": "结合可预见损失、违约情形及合同金额设置合理的违约金计算方式和调整机制。",
+      "suggestion_template": "违约金应与实际损失相适应，重新协商比例及调整机制。",
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "EXCESSIVE_LIQUIDATED_DAMAGES",
@@ -442,7 +442,7 @@
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "",
-      "risk_name": "",
+      "risk_name": "自动续约通知不足",
       "applicable_processes": [],
       "origin": "contractmind"
     },
@@ -462,19 +462,19 @@
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "",
-      "risk_name": "",
+      "risk_name": "付款条件受单方控制",
       "applicable_processes": [],
       "origin": "contractmind"
     },
     {
-      "code": "LONG_PAYMENT_TERM",
+      "code": "LONG_PAYMENT",
       "name": "付款周期过长",
       "category": "付款",
       "default_level": "MEDIUM",
       "keywords": [],
       "regex_pattern": "(?:付款|支付|验收|发票)[^。\\n]{0,40}?(?:9\\d|[1-9]\\d{2,})\\s*(?:日|天)",
       "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
-      "suggestion_template": "结合交付、验收、开票节点协商明确合理付款期限，并设置逾期责任。",
+      "suggestion_template": "约定验收后30日内付款或双方协商的合理账期。",
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "LONG_PAYMENT_TERM",
@@ -483,8 +483,8 @@
       "origin": "contractmind"
     },
     {
-      "code": "SUBJECTIVE_ACCEPTANCE",
-      "name": "验收标准由甲方主观决定",
+      "code": "UNCLEAR_ACCEPTANCE",
+      "name": "验收标准不明确",
       "category": "验收",
       "default_level": "MEDIUM",
       "keywords": [
@@ -503,8 +503,8 @@
       "origin": "contractmind"
     },
     {
-      "code": "OVERBROAD_IP_OWNERSHIP",
-      "name": "知识产权归属范围过宽",
+      "code": "UNCLEAR_IP",
+      "name": "知识产权分配不清",
       "category": "知识产权",
       "default_level": "HIGH",
       "keywords": [
@@ -513,7 +513,7 @@
       ],
       "regex_pattern": "",
       "condition_description": "关键词/受限正则匹配；缺失、金额、日期由确定性检查处理；阈值不是法律规定。",
-      "suggestion_template": "区分双方背景知识产权与履约新增成果，并明确转让、许可、使用范围和费用。",
+      "suggestion_template": "区分既有知识产权与新成果，明确授权范围和费用。",
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "OVERBROAD_IP_OWNERSHIP",
@@ -522,8 +522,8 @@
       "origin": "contractmind"
     },
     {
-      "code": "OVERBROAD_CONFIDENTIALITY",
-      "name": "保密范围、期限与例外边界过宽",
+      "code": "UNBALANCED_CONFIDENTIALITY",
+      "name": "保密义务边界不清",
       "category": "保密",
       "default_level": "MEDIUM",
       "keywords": [
@@ -555,12 +555,12 @@
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "",
-      "risk_name": "",
+      "risk_name": "管辖成本需核查",
       "applicable_processes": [],
       "origin": "contractmind"
     },
     {
-      "code": "MISSING_DISPUTE_RESOLUTION",
+      "code": "MISSING_DISPUTE",
       "name": "争议解决条款待补充",
       "category": "争议",
       "default_level": "MEDIUM",
@@ -571,7 +571,7 @@
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "",
-      "risk_name": "",
+      "risk_name": "争议解决条款待补充",
       "applicable_processes": [],
       "origin": "contractmind"
     },
@@ -587,13 +587,13 @@
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "",
-      "risk_name": "",
+      "risk_name": "不可抗力条款待补充",
       "applicable_processes": [],
       "origin": "contractmind"
     },
     {
-      "code": "ASYMMETRIC_LIABILITY",
-      "name": "双方赔偿责任不对等",
+      "code": "UNEQUAL_COMPENSATION",
+      "name": "赔偿责任不对等",
       "category": "责任",
       "default_level": "HIGH",
       "keywords": [
@@ -611,8 +611,8 @@
       "origin": "contractmind"
     },
     {
-      "code": "UNILATERAL_MODIFICATION",
-      "name": "单方修改权且相对方无异议权",
+      "code": "UNILATERAL_CHANGE",
+      "name": "单方修改权",
       "category": "权利义务",
       "default_level": "HIGH",
       "keywords": [
@@ -630,7 +630,7 @@
       "origin": "contractmind"
     },
     {
-      "code": "MISSING_LIABILITY_CAP",
+      "code": "MISSING_CAP",
       "name": "责任上限待补充",
       "category": "责任",
       "default_level": "MEDIUM",
@@ -641,12 +641,12 @@
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "",
-      "risk_name": "",
+      "risk_name": "责任上限待补充",
       "applicable_processes": [],
       "origin": "contractmind"
     },
     {
-      "code": "RIGHTS_OBLIGATIONS_IMBALANCE",
+      "code": "UNFAIR_OBLIGATIONS",
       "name": "权利义务失衡",
       "category": "权利义务",
       "default_level": "MEDIUM",
@@ -676,7 +676,7 @@
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "",
-      "risk_name": "",
+      "risk_name": "主体信息缺失",
       "applicable_processes": [],
       "origin": "contractmind"
     },
@@ -692,7 +692,7 @@
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "",
-      "risk_name": "",
+      "risk_name": "合同金额表述冲突",
       "applicable_processes": [],
       "origin": "contractmind"
     },
@@ -708,7 +708,7 @@
       "applicable_contract_types": [],
       "enabled": true,
       "risk_type": "",
-      "risk_name": "",
+      "risk_name": "履行日期逻辑异常",
       "applicable_processes": [],
       "origin": "contractmind"
     }

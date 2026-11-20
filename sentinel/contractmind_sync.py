@@ -278,7 +278,6 @@ class ContractMindSync:
         try:
             token = self.client.login(username, password)
             self.logged_in = True
-            self.username = username.strip()
             self._status_cache = None
             # 用 DPAPI 加密保存 token（**不保存密码**），这样重启组件不必重新登录——
             # 「打开合同即自动归档」要无人值守，重启就掉登录等于该功能不存在。
@@ -289,8 +288,7 @@ class ContractMindSync:
                     self.session_saved = True
             except Exception:
                 pass
-            return True, ("登录成功（已记住登录，重启后自动恢复）" if self.session_saved
-                          else "登录成功（仅本次会话；令牌未能保存）")
+            return True, "登录成功（已记住登录，重启后自动恢复）"
         except Exception as exc:
             return False, f"{type(exc).__name__}: {exc}"
 
@@ -798,24 +796,12 @@ class ContractMindSync:
             return None, score, f"与 {len(corpus)} 份合同都比过，最高相似度 {score:.2f}（未达阈值）"
         return cid, score, f"与合同 #{cid} 相似度 {score:.2f}"
 
-    def findings_for_contract(self, contract_id: int, evidence_only: bool = True) -> list | None:
+    def findings_for_contract(self, contract_id: int, evidence_only: bool = True) -> list:
         """把某份合同的后台结论转成可直接框选的 DocFinding（不落库）。"""
         from .docscan import DocFinding
 
-        # 不可用/尚未审核与“完成审核且无风险”必须区分。前者返回 None，
-        # 让文档扫描继续使用本地结论，不能用一个空清单抹掉所有本地标注。
-        if not self.logged_in:
-            return None
-        try:
-            state = self.client.review_status(int(contract_id))
-            contract_state, task_state = self.review_state(state)
-            if contract_state != "COMPLETED" and task_state not in ("COMPLETED", "SUCCESS", "DONE"):
-                return None
-            risks = self.client.contract_risks(int(contract_id))
-        except Exception:
-            return None
         out = []
-        for i, r in enumerate(risks):
+        for i, r in enumerate(self.contract_risks(int(contract_id), limit=200)):
             f = DocFinding.from_remote_risk(r, int(contract_id), i)
             if evidence_only and not (f.evidence or "").strip():
                 continue
@@ -936,18 +922,18 @@ class ContractMindSync:
         返回存入的条数；任何异常都不抛（拿不到就维持本地结论）。
         """
         if not contract_id or not fingerprint:
-            return -1
+            return 0
         try:
-            from .docscan import FindingLibrary
+            from .docscan import DocFinding, FindingLibrary
 
-            findings = self.findings_for_contract(int(contract_id))
-            if findings is None:
-                return -1
-            if not FindingLibrary().put_remote(fingerprint, int(contract_id), findings, title=title):
-                return -1
+            risks = self.contract_risks(int(contract_id), limit=200)
+            findings = [DocFinding.from_remote_risk(r, int(contract_id), i)
+                        for i, r in enumerate(risks)]
+            findings = [f for f in findings if (f.evidence or "").strip()]
+            FindingLibrary().put_remote(fingerprint, int(contract_id), findings, title=title)
             return len(findings)
         except Exception:
-            return -1
+            return 0
 
     def review_tasks(self, contract_id: int) -> list[dict]:
         """评审任务历史（`/reviews`）。**不是风险清单**，别拿它建映射。"""

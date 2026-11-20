@@ -6,7 +6,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" goto :novenv
-start "" ".venv\Scripts\pythonw.exe" -X utf8 "scripts\launch_component.py" %*
+".venv\Scripts\python.exe" -X utf8 "scripts\demo_overlay.py" %*
 goto :done
 
 :novenv

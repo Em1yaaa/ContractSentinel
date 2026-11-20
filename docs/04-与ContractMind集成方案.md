@@ -153,7 +153,7 @@ sync_all():
 
 | 检查 | 方法 | 通过标准 |
 |---|---|---|
-| 目录未被写入 | 同步前后扫描 `<ContractMind 安装目录>` 全部文件的路径+mtime+大小（含 `.venv`、`__pycache__`、`logs`、`storage`） | 无任何差异 |
+| 目录未被写入 | 同步前后扫描 `<ContractMind_DIR>` 全部文件的路径+mtime+大小（含 `.venv`、`__pycache__`、`logs`、`storage`） | 无任何差异 |
 | 未 import 其代码 | 代码审查 + `sys.modules` 快照 | 若 import，必须 `sys.dont_write_bytecode=True` 且 `PYTHONPYCACHEPREFIX` 指向本项目 |
 | 未启动其服务 | 端口 8000/5173 监听状态由你控制 | 本项目不执行任何启动脚本 |
 | 关闭同步时零外发 | Wireshark / 本机防火墙日志 / httpx 日志 | 除模型服务（若为云端）外无出站 |

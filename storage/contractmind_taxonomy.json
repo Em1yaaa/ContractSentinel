@@ -1,8 +1,8 @@
 {
-  "source": "<ContractMind>/backend/app/risk_engine/taxonomy.py",
+  "source": "<ContractMind_DIR>\\backend\\app\\risk_engine\\taxonomy.py",
   "source_sha256_16": "041a3be59f5ad4d1",
   "exported_at": "2026-10-05 15:30:33",
-  "note": "ContractMind 为准；只读导出，组件运行时读快照。（本快照在交付方机器上导出，source 已改为占位路径；连上你自己的 ContractMind 后可重新拉取）",
+  "note": "ContractMind 为准；只读导出，组件运行时读快照。",
   "tables": {
     "CANONICAL_RISK_NAMES": {
       "LONG_PAYMENT_TERM": "付款周期过长",

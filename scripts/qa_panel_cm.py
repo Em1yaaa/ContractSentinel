@@ -119,8 +119,6 @@ def main() -> int:
                    f"选中 {panel.selected_contract_id()} / 共 {panel.cb_cm_contract.count()} 项"))
 
     # 8. 评审摘要行
-    panel.tabs.setCurrentIndex(1)
-    app.processEvents()
     panel.set_contract_review("评审：已完成　风险 8 条（高 2 / 中 4 / 低 2）", "ok")
     app.processEvents()
     ok = panel.lb_cm_review.isVisible() and "高 2" in panel.lb_cm_review.text() \

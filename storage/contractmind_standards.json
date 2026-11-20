@@ -1,7 +1,7 @@
 {
   "source": "<ContractMind_DIR>\\backend\\app\\scripts\\seed_data.py",
   "source_sha256_16": "32849cfcb36e5cd3",
-  "exported_at": "2026-10-09 19:00:42",
+  "exported_at": "2026-11-20 12:27:52",
   "note": "ContractMind 标准条款库；只读导出，组件用它做修改建议的参考条文。",
   "standard_clauses": [
     {

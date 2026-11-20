@@ -56,9 +56,6 @@ class ContractMindClient:
         return {"ok": resp.status_code == 200, "status_code": resp.status_code, "body": _safe_json(resp)}
 
     def login(self, username: str, password: str) -> str:
-        username = username.strip()
-        if not username or not password:
-            raise ContractMindError("请填写账号和密码")
         url = self.config.endpoint("auth/login")
         with client_for(url, timeout=self.config.timeout_s, trust_env=self.config.trust_env_proxy) as client:
             resp = client.post(
@@ -68,12 +65,8 @@ class ContractMindClient:
             )
         if resp.status_code == 429:
             raise ContractMindError("登录被限流（60 秒内失败次数过多），请稍后重试")
-        if resp.status_code == 401:
-            raise ContractMindError("账号或密码不正确，或账号已停用。请使用当前服务的网页账号，检查大小写和空格。")
         if resp.status_code >= 400:
-            body = _safe_json(resp)
-            message = body.get("message", "") if isinstance(body, dict) else ""
-            raise ContractMindError(f"登录失败：HTTP {resp.status_code}" + (f" · {message}" if message else ""))
+            raise ContractMindError(f"登录失败：HTTP {resp.status_code}")
         data = _safe_json(resp) or {}
         token = data.get("access_token")
         if not token:

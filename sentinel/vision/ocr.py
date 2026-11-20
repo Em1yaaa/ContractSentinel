@@ -10,7 +10,6 @@ VLM 负责"看懂意思"，OCR 负责"框在哪"（docs/02 §4.3）。
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
-import threading
 from typing import Iterable
 
 from ..capture import Frame
@@ -67,7 +66,6 @@ class OcrResult:
 _engine = None
 _engine_error: str | None = None
 _engine_lock = None
-_inference_lock = threading.Lock()
 # 本机实测（6 逻辑核、整机负载 75%）：onnxruntime 默认开满线程会让 OCR 从
 # ~1.14s 恶化到 ~3.40s（互相抢核）。因此默认只用 2 个 intra-op 线程。
 DEFAULT_INTRA_THREADS = 2
@@ -124,6 +122,25 @@ def _get_engine():
         return _engine
 
 
+def reset_engine(reason: str = "") -> bool:
+    """2026-11-12 晚：重建推理引擎（OCR 挂起自愈）。
+
+    实测：RapidOCR/ONNX 的一次 run 偶发卡死（>15s 不返回），卡死的 run 会占住
+    session 内部资源，之后**同一个 engine 实例**上的 run 全部跟着阻塞（exp72 实测
+    连续两次挂起）。引擎是进程内单例，重建一个新实例（新 session、新线程池）即可
+    绕开；卡死的老 worker 继续抱着旧实例，不影响新实例（各跑各的 session）。
+    返回 True 表示确实重建了（原来有引擎）。
+    """
+    global _engine
+    with _lock():
+        had = _engine is not None
+        _engine = None
+        if reason:
+            import sys
+            print(f"[ocr-engine] 已重建（{reason}）", file=sys.stderr, flush=True)
+        return had
+
+
 def _frame_to_ndarray(frame: Frame):
     import numpy as np
 
@@ -140,10 +157,7 @@ def recognize(frame: Frame, min_confidence: float = 0.35) -> OcrResult:
     start = time.perf_counter()
     engine = _get_engine()
     img = _frame_to_ndarray(frame)
-    # RapidOCR keeps preprocessing state on its singleton. Startup warmup and
-    # live recognition must not race or oversubscribe the configured CPU budget.
-    with _inference_lock:
-        raw, _elapse = engine(img)
+    raw, _elapse = engine(img)
     lines: list[TextLine] = []
     if raw:
         for item in raw:

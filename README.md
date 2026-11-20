@@ -2,7 +2,7 @@
 
 > **一句话定义**：一个常驻桌面的悬浮组件。它实时识别你正在看的窗口（浏览器 / Word / PDF / 图片），发现合同内容就自动读取全文并联系前后文分析；一旦你阅读的区域出现风险条款，就在屏幕上框出该段并标注等级与类型；点击提示即可看到分析、原文红字修订与修改建议，可选择"接受 / 拒绝"，接受后由组件改写原文或生成完整修订合同，并可与 ContractMind 同步。
 
-- **项目根目录**：`<本项目目录>`
+- **项目根目录**：`<PROJECT_ROOT>`
 - **阶段**：**已实现并验证**（M0–M3 全绿 + 与 ContractMind 对齐自检全绿 + 交付包可一键安装到别人电脑）
 - **与 ContractMind 的关系**：**独立进程、独立目录、独立虚拟环境**，只通过 HTTP API 对接；ContractMind 目录全程只读，见下方硬约束。
 - **代码规模**：`sentinel/` 33 个模块 10514 行，`scripts/` 87 个脚本 12522 行（含自检与同步工具）。
@@ -76,7 +76,7 @@
 
 ## 4. 硬约束（已写入工作区记忆）
 
-1. **不得修改、添加、删除 `<ContractMind 安装目录>` 下任何内容**（含 `.venv`、`storage`、`logs`、`__pycache__`、`.env`、`dist-deploy`），只允许只读查看。
+1. **不得修改、添加、删除 `<ContractMind_DIR>` 下任何内容**（含 `.venv`、`storage`、`logs`、`__pycache__`、`.env`、`dist-deploy`），只允许只读查看。
 2. 由此推导出的工程纪律：
    - 不启动 ContractMind 的前后端（会写 `logs/`、`storage/`、数据库）；
    - **不直接 import** ContractMind 的 Python 包：那会生成 `__pycache__`。若确需复用，必须 `python -B` / `sys.dont_write_bytecode=True`（并把 `PYTHONPYCACHEPREFIX` 指向本项目目录）后才允许，详见 `docs/02` §6.3；

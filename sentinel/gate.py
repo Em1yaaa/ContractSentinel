@@ -116,16 +116,6 @@ def evaluate(title: str = "", text: str = "", threshold: float = THRESHOLD) -> G
             element_score += weight * ELEMENT_SCALE
     score += min(ELEMENT_CAP, element_score)
 
-    # 扫描件常叫 a1.jpg，窗口标题没有合同线索。只认页首独立的文种标题，
-    # 且至少两个主体要素；正文或新闻中随意提到“合同”不会提升分数。
-    if not title_hit and sum(k in elements for k in ("甲方", "乙方", "丙方")) >= 2:
-        for line in text.splitlines()[:8]:
-            heading = line.strip()
-            if 2 <= len(heading) <= 40 and re.search(r"(?:合同|协议)(?:书)?(?:[（(][^）)]{0,18}[）)])?$", heading):
-                title_hit = "页首文种标题"
-                score += TITLE_WEIGHT
-                break
-
     negative = ""
     for hint in NEGATIVE_HINTS:
         if hint.lower() in lowered_text:

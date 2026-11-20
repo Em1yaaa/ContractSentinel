@@ -1,0 +1,373 @@
+{
+  "python": "3.11.9",
+  "executable": "C:\\Program Files\\Python311\\python.exe",
+  "dpi": {
+    "dpi_for_system": 144,
+    "dpi_for_window": 144
+  },
+  "primary_screen": [
+    3840,
+    2160
+  ],
+  "virtual_screen": [
+    0,
+    0,
+    3840,
+    2160
+  ],
+  "window_count": 32,
+  "foreground": {
+    "hwnd": 541340,
+    "title": "人机协作对话文件夹操作 — DeepSeek Harness",
+    "class": "Chrome_WidgetWin_1",
+    "pid": 100668,
+    "process": "DeepSeekHarness.exe",
+    "foreground": true,
+    "cloaked": false,
+    "window_rect": [
+      -11,
+      -11,
+      3851,
+      2099
+    ],
+    "frame_bounds": [
+      0,
+      0,
+      3840,
+      2088
+    ],
+    "size": [
+      3840,
+      2088
+    ]
+  },
+  "cursor": [
+    2740,
+    2011
+  ],
+  "capture_fullscreen": {
+    "size": [
+      3840,
+      2160
+    ],
+    "ms_median": 60.6,
+    "ms_min": 52.4,
+    "ms_max": 427.4,
+    "distinct_frames": 5,
+    "frame_hash": "eb10a485"
+  },
+  "capture_foreground_roi": {
+    "size": [
+      3840,
+      2088
+    ],
+    "ms_median": 50.3,
+    "ms_min": 49.3,
+    "ms_max": 66.0,
+    "distinct_frames": 5,
+    "frame_hash": "76628572"
+  },
+  "top_windows": [
+    {
+      "hwnd": 262958,
+      "title": "Shell Handwriting Canvas",
+      "class": "ShellHandwritingCanvas {18E91349-E229-4995-8049-7437243BBCC3}",
+      "pid": 18176,
+      "process": "TabTip.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        0,
+        0,
+        3840,
+        2160
+      ],
+      "frame_bounds": [
+        0,
+        0,
+        3840,
+        2160
+      ],
+      "size": [
+        3840,
+        2160
+      ]
+    },
+    {
+      "hwnd": 213514,
+      "title": "百度网盘",
+      "class": "Chrome_WidgetWin_1",
+      "pid": 40556,
+      "process": "BaiduNetdiskUnite.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        3439,
+        288,
+        3679,
+        363
+      ],
+      "frame_bounds": [
+        3439,
+        288,
+        3679,
+        363
+      ],
+      "size": [
+        240,
+        75
+      ]
+    },
+    {
+      "hwnd": 541340,
+      "title": "人机协作对话文件夹操作 — DeepSeek Harness",
+      "class": "Chrome_WidgetWin_1",
+      "pid": 100668,
+      "process": "DeepSeekHarness.exe",
+      "foreground": true,
+      "cloaked": false,
+      "window_rect": [
+        -11,
+        -11,
+        3851,
+        2099
+      ],
+      "frame_bounds": [
+        0,
+        0,
+        3840,
+        2088
+      ],
+      "size": [
+        3840,
+        2088
+      ]
+    },
+    {
+      "hwnd": 1056610,
+      "title": "fwwb - 文件资源管理器",
+      "class": "CabinetWClass",
+      "pid": 67568,
+      "process": "explorer.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        1653,
+        563,
+        3336,
+        1573
+      ],
+      "frame_bounds": [
+        1662,
+        563,
+        3327,
+        1564
+      ],
+      "size": [
+        1665,
+        1001
+      ]
+    },
+    {
+      "hwnd": 335284,
+      "title": "庄籽",
+      "class": "Qt51514QWindowIcon",
+      "pid": 59052,
+      "process": "Weixin.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "frame_bounds": [
+        -31991,
+        -32000,
+        -31772,
+        -31970
+      ],
+      "size": [
+        219,
+        30
+      ]
+    },
+    {
+      "hwnd": 3623460,
+      "title": "2026-09 - 文件资源管理器",
+      "class": "CabinetWClass",
+      "pid": 92768,
+      "process": "explorer.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "frame_bounds": [
+        -31991,
+        -32000,
+        -31772,
+        -31961
+      ],
+      "size": [
+        219,
+        39
+      ]
+    },
+    {
+      "hwnd": 133086,
+      "title": "网易UU远程",
+      "class": "Qt51512QWindowIcon",
+      "pid": 26832,
+      "process": "GameViewer.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "frame_bounds": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "size": [
+        237,
+        39
+      ]
+    },
+    {
+      "hwnd": 2036264,
+      "title": "CD 驱动器 (E:) HiSuite - 文件资源管理器",
+      "class": "CabinetWClass",
+      "pid": 67568,
+      "process": "explorer.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "frame_bounds": [
+        -31991,
+        -32000,
+        -31772,
+        -31961
+      ],
+      "size": [
+        219,
+        39
+      ]
+    },
+    {
+      "hwnd": 5980922,
+      "title": "打印9.30(1) - BambuStudio",
+      "class": "wxWindowNR",
+      "pid": 92312,
+      "process": "bambu-studio.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "frame_bounds": [
+        -31992,
+        -32000,
+        -31771,
+        -31969
+      ],
+      "size": [
+        221,
+        31
+      ]
+    },
+    {
+      "hwnd": 2363354,
+      "title": "WorkBuddy",
+      "class": "Chrome_WidgetWin_1",
+      "pid": 56744,
+      "process": "WorkBuddy.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "frame_bounds": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "size": [
+        237,
+        39
+      ]
+    },
+    {
+      "hwnd": 9310026,
+      "title": "DESKTOP-RD8US9R",
+      "class": "Qt51512QWindowIcon",
+      "pid": 26832,
+      "process": "GameViewer.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "frame_bounds": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "size": [
+        237,
+        39
+      ]
+    },
+    {
+      "hwnd": 9439844,
+      "title": "DeepSeek 开放平台 和另外 38 个页面 - 个人 - Microsoft​ Edge",
+      "class": "Chrome_WidgetWin_1",
+      "pid": 35380,
+      "process": "msedge.exe",
+      "foreground": false,
+      "cloaked": false,
+      "window_rect": [
+        -32000,
+        -32000,
+        -31763,
+        -31961
+      ],
+      "frame_bounds": [
+        -31991,
+        -32000,
+        -31772,
+        -31970
+      ],
+      "size": [
+        219,
+        30
+      ]
+    }
+  ],
+  "note": "只输出摘要与帧哈希，未落盘任何截图。"
+}

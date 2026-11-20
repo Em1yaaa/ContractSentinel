@@ -30,7 +30,7 @@ DEFAULT_EXCLUDED: list[str] = ["photos.exe", "Microsoft.Photos.exe", "dllhost.ex
 
 # 图片查看器：默认不监控，设置里打开"同时监控图片查看器"才纳入
 IMAGE_VIEWER_PROCESSES: set[str] = {
-    "photos.exe", "photolaunch.exe", "wpsphoto.exe", "mspaint.exe", "honeyview.exe", "imageglass.exe",
+    "photos.exe", "mspaint.exe", "honeyview.exe", "imageglass.exe",
     "jpegview.exe", "xnview.exe", "acdsee.exe", "irfanview.exe",
 }
 
@@ -94,6 +94,9 @@ class AppearanceSettings:
     # 「立即重新框选」的快捷键：漏框/忘框时按一下强制重扫当前画面（默认 F9）
     rescan_hotkey: str = "F9"
     icon_pos: tuple[int, int] | None = None      # 悬浮图标位置（可拖动，记忆）
+    # 实验性功能（2026-11-11）：总开关 + 面板控件配置（可添加/移除/拖动/右键配置，随时回退）
+    experimental_enabled: bool = False           # 实验性功能总开关（默认关，关掉即还原）
+    panel_widgets: dict = field(default_factory=dict)  # {widget_id: {"enabled": bool, "order": int}}
 
 
 @dataclass
@@ -101,10 +104,22 @@ class SyncSettings:
     enabled: bool = False                        # D5：同步默认关闭
     contractmind_base_url: str = "http://127.0.0.1:8000/api/v1"
     contractmind_root: str = ""                  # ContractMind 安装位置；留空=自动发现（见 sentinel/paths.py）
-    last_username: str = ""                     # 只记账号名，不保存密码
     pull_rules: bool = True
     report_results: bool = False
     archive_contracts: bool = False
+
+
+@dataclass
+class AgentSettings:
+    """Agent 化设置（docs/18）：默认二档半自主。"""
+    enabled: bool = True
+    autonomy_tier: int = 2            # 1=纯副驾 2=半自主 3=全自主
+    auto_archive: bool = False        # 写侧：自动归档（需 match 分达标）
+    auto_threshold: float = 0.85      # conf ≥ 此值 → 自动执行
+    ask_threshold: float = 0.60       # conf ≥ 此值 → 问大脑二次意见 / 进决策队列
+    archive_match_min: float = 0.80   # 自动归档的最低合同匹配分
+    second_opinion: bool = True       # 中档置信度先问大脑二次意见
+    skills_enabled: bool = True       # Skill 系统（docs/18 §6）
 
 
 @dataclass
@@ -114,6 +129,7 @@ class Settings:
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
     appearance: AppearanceSettings = field(default_factory=AppearanceSettings)
     sync: SyncSettings = field(default_factory=SyncSettings)
+    agent: AgentSettings = field(default_factory=AgentSettings)
     version: int = 1
 
     # ------------------------------------------------------------------ 持久化
@@ -154,6 +170,7 @@ class Settings:
             analysis=_build(AnalysisSettings, raw.get("analysis")),
             appearance=_build(AppearanceSettings, raw.get("appearance")),
             sync=_build(SyncSettings, raw.get("sync")),
+            agent=_build(AgentSettings, raw.get("agent")),
             version=int(raw.get("version", 1)),
         )
 
@@ -161,10 +178,10 @@ class Settings:
         name = (process_name or "").lower()
         if not name:
             return False
-        if self.monitor.include_images and name in IMAGE_VIEWER_PROCESSES:
-            return True
         if name in {p.lower() for p in self.monitor.excluded_processes}:
             return False
+        if self.monitor.include_images and name in IMAGE_VIEWER_PROCESSES:
+            return True
         return name in {p.lower() for p in self.monitor.monitored_processes}
 
 

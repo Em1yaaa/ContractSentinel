@@ -29,7 +29,7 @@ for _stream in (sys.stdout, sys.stderr):
 # 覆盖层用色（sentinel/overlay.py LEVEL_STYLES）
 PALETTE = {
     "HIGH高亮(红)": (180, 35, 50),
-    "MEDIUM高亮(黄)": (242, 176, 30),
+    "MEDIUM高亮(黄)": (217, 144, 0),
     "LOW描边(灰蓝)": (138, 151, 168),
     "主色(蓝)": (36, 87, 214),
     "成功(绿)": (35, 113, 90),

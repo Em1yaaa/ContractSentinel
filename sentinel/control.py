@@ -1,7 +1,7 @@
 """悬浮控件：桌面小图标 + 设置/调试面板 + 全局快捷键（参考豆包的浮动入口）。
 
 三块：
-  * `FloatingIcon`  —— 屏幕上的圆形小图标，可拖动，单击展开面板
+  * `FloatingIcon`  —— 屏幕上的液态玻璃灵动岛，可拖动，单击展开面板
   * `ControlPanel`  —— 无边框面板：显示开关、悬停方式、边框浓淡、临时隐藏快捷键、更多设置
   * `HotkeyManager` —— 全局快捷键（RegisterHotKey + Qt 原生事件过滤），支持单键或组合键
 
@@ -20,8 +20,8 @@ import time
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QPoint, QRect, QRectF, QThread, Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QSlider,
     QVBoxLayout,
@@ -158,15 +159,45 @@ class HotkeyManager(QAbstractNativeEventFilter):
 # --------------------------------------------------------------------------- 悬浮图标
 
 class FloatingIcon(QWidget):
-    """可拖动的圆形小图标（豆包式）。单击展开/收起设置面板。"""
+    """悬浮「灵动岛」—— 液态玻璃（Liquid Glass）材质。单击展开/收起设置面板。
+
+    材质（Apple Liquid Glass 语言 × skills/apple-design 的 17 条）：
+      * 底色是**半透明深海军蓝玻璃**（上亮下暗，光能穿过去，桌面在岛背后若隐若现）；
+      * 顶部一条 1px **specular 高光边**（光打在玻璃上缘）= 材质的标志；
+      * 下缘暗内阴影 = 玻璃厚度；底部柔投影，面越大投影越厚（§12 材质与层次）。
+      * 若 DWM 合成可用则再叠一层真 blur-behind：胶囊背后的桌面被真正模糊。
+    内容（克制 + 活力，§12 vibrancy）：
+      * 安静：小玻璃胶囊（盾牌 + 状态点）；
+      * 有命中/待回传：胶囊**弹簧伸长**，白 95% 文字「N 条风险」+ 半透明琥珀「回传 N」
+        小胶囊（颜色只给实心层，玻璃面上不堆饱和色）；
+      * 字体 Segoe UI DemiBold（规范里的系统字体），不用雅黑粗体。
+    动效（§1/§3/§4/§5）：真弹簧（damping 1.0 / response 0.38s，60fps 积分）——
+      随时可打断，重目标从当前值+当前速度继续，无跳变无「墙」；按压**即时**变暗（§1）。
+    交互与原来一致：左键单击开设置、左键拖动换位置、F8 临时隐藏、F9 重新框选；位置仍由你决定。
+    """
 
     clicked = Signal()
     moved = Signal(int, int)
+    dragged = Signal()   # 拖动中每帧发（面板跟随）
+    open_settings_page = Signal()   # 右键菜单 → 设置页（2026-11-11：独立窗口）
+    open_panel = Signal()           # 右键菜单 → 打开面板
+    quit_requested = Signal()       # 右键菜单 → 退出
 
-    SIZE = 58
+    SIZE = 44                 # 胶囊高度（宽度由弹簧驱动伸缩）
+    WIDTH_IDLE = 92           # 安静态：盾牌 + 状态点
+    WIDTH_MAX = 340
     MARGIN = 6
     DRAG_THRESHOLD = 4
     PANEL_HOTKEY = "Ctrl+Alt+S"      # 打开设置面板的快捷键（找不到图标时的备用入口）
+
+    # 液态玻璃：半透明深海军蓝（ContractMind 头版同族），上亮下暗
+    GLASS_TOP = (19, 26, 40)      # 玻璃上缘（亮一点，接高光）
+    GLASS_BOTTOM = (9, 12, 20)    # 玻璃下缘（沉一点，厚度感）
+    ALPHA_TOP = 178
+    ALPHA_BOTTOM = 138
+    # 弹簧（§4：Apple 用 damping + response，不用质量/刚度/阻尼三元组）
+    SPRING_RESPONSE = 0.38        # 秒；response 越小越脆生。Apple 默认档 0.3–0.4
+    SPRING_DAMPING = 1.0          # 临界阻尼，无过冲——岛是 UI 不是物理玩具
 
     def __init__(self, enabled: bool = True, exclude_from_capture: bool = True, parent=None):
         super().__init__(parent)
@@ -176,38 +207,79 @@ class FloatingIcon(QWidget):
         )
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-        self.setFixedSize(self.SIZE, self.SIZE)
-        self.setToolTip("ContractSentinel · 单击打开设置")
         self.annotations_on = enabled
-        self.badge = 0                 # 右上：本屏命中数（危险色）
-        self.sync_badge = 0            # 左下：待回传 ContractMind 的决策数（主色）
-        self.sync_state = "off"        # off / warn / ok，决定左下角点是否显示
+        self.badge = 0                 # 本屏命中数（岛展开后的白色文字）
+        self.sync_badge = 0            # 待回传条数（岛展开后的琥珀胶囊）
+        self.sync_state = "off"        # off / warn / ok，安静态右侧状态点
+        self.agent_state = "IDLE"      # agent 状态（docs/18）：IDLE / MONITORING / ANALYZING / DECIDING / SYNCING
         self._sync_hint = "ContractMind 未连接"
         self._hit_hint = ""
         self._drag_origin: QPoint | None = None
         self._press_pos: QPoint | None = None
+        self._virtual_bounds: QRect | None = None   # 虚拟桌面范围（逻辑像素），跨屏夹取用
         self._hover = False
         self._pressed = False
+        self._w = float(self.WIDTH_IDLE)     # 弹簧状态量：位置（当前宽度）
+        self._w_vel = 0.0                       # 弹簧状态量：速度（px/s）
+        self._w_target = float(self.WIDTH_IDLE)
+        self._anim = None               # QTimer 60fps 积分器
+        self.setFixedSize(self.WIDTH_IDLE, self.SIZE)
+        self.setToolTip("ContractSentinel · 单击打开设置")
         self.setMouseTracking(True)
 
     # ------------------------------------------------------------------ 位置
+    def set_virtual_bounds(self, rect) -> None:
+        """设置虚拟桌面范围（逻辑像素，来自 DisplayManager.virtual_bounds）。
+        2026-11-11 跨屏修复：夹取用这个范围而不是只第一屏——岛可以拖到任何屏幕，
+        不会再被夹回第一屏右缘、拖不过去。"""
+        try:
+            self._virtual_bounds = QRect(int(rect.x()), int(rect.y()),
+                                         int(rect.width()), int(rect.height()))
+        except Exception:
+            self._virtual_bounds = None
+
+    def _clamp_bounds(self) -> QRect:
+        """夹取范围：优先虚拟桌面；没设过时退回所有屏幕的并集（至少不锁死第一屏）。"""
+        if self._virtual_bounds is not None and self._virtual_bounds.width() > 0:
+            return self._virtual_bounds
+        vb = None
+        for s in QGuiApplication.screens():
+            g = s.availableGeometry()
+            vb = g if vb is None else vb.united(g)
+        return vb if vb is not None else QGuiApplication.primaryScreen().availableGeometry()
+
     def place_default(self) -> None:
         screen = QGuiApplication.primaryScreen().availableGeometry()
-        self.move(screen.right() - self.SIZE - 24, screen.top() + int(screen.height() * 0.42))
+        self.move(screen.right() - self.width() - 24, screen.top() + int(screen.height() * 0.42))
 
     def clamp_to_screen(self) -> None:
-        screen = QGuiApplication.primaryScreen().availableGeometry()
-        x = min(max(self.x(), screen.left()), screen.right() - self.SIZE)
-        y = min(max(self.y(), screen.top()), screen.bottom() - self.SIZE)
+        vb = self._clamp_bounds()
+        x = min(max(self.x(), vb.left()), vb.right() - self.width())
+        y = min(max(self.y(), vb.top()), vb.bottom() - self.SIZE)
         self.move(x, y)
 
     # ------------------------------------------------------------------ 状态
     def set_annotations_on(self, on: bool) -> None:
         self.annotations_on = on
+        self._relayout()
         self.update()
+    # ------------------------------------------------------------------ 液态玻璃材质（DWM blur-behind，尽力而为）
+    def _enable_blur_behind(self) -> None:
+        """把整个客户区交给 DWM 做背景模糊：胶囊背后的桌面真的虚化。失败也无妨——
+        半透明底已经提供了玻璃感。"""
+        try:
+            hwnd = int(self.winId())
+            class _Margins(ctypes.Structure):
+                _fields_ = [(f, ctypes.c_int) for f in (
+                    "cxLeftWindow", "cxRightWindow", "cyTopWindow", "cyBottomWindow")]
+            ctypes.WinDLL("dwmapi").DwmExtendFrameIntoClientArea(
+                ctypes.c_void_p(hwnd), _Margins(-1, -1, -1, -1))
+        except Exception:
+            pass
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        self._enable_blur_behind()
         if not self.exclude_from_capture:
             return                          # 允许被截图（远程/串流观看时必须）
         hwnd = int(self.winId())
@@ -216,94 +288,273 @@ class FloatingIcon(QWidget):
         except Exception:
             pass
 
-    # ------------------------------------------------------------------ 绘制
+    # ------------------------------------------------------------------ 弹簧（§3 可打断 / §5 速度交接）
+    @staticmethod
+    def _island_font():
+        # §15：优先平台系统字体（Windows = Segoe UI），DemiBold 做层级不靠粗黑
+        f = QFont("Segoe UI", 10, QFont.DemiBold)
+        return f
+
+    @staticmethod
+    def _adv(fm, s: str) -> int:
+        """文本宽度：取「Segoe UI 度量」与「中文字体度量」的较大者。
+
+        2026-11-19（用户截图「3 条风」被切掉最后一个字）：Segoe UI 没有 CJK 字形，
+        Qt 的 QFontMetrics 对中文回退字体会低估宽度（实测按它算出的岛宽 92 放不下
+        「3 条风险」），胶囊被固定成安静态宽度后右侧文字直接被裁掉。
+        用中文字体再量一次取最大值，宽度宁可多几像素也不裁字。
+        """
+        from PySide6.QtGui import QFontMetrics
+        a = int(fm.horizontalAdvance(s))
+        try:
+            b = int(QFontMetrics(QFont("Microsoft YaHei", 10, QFont.DemiBold)).horizontalAdvance(s))
+        except Exception:
+            b = 0
+        return max(a, b)
+
+    def _target_width(self) -> int:
+        from PySide6.QtGui import QFontMetrics
+        fm = QFontMetrics(self._island_font())
+        adv = (lambda s: self._adv(fm, s))
+        w = 14 + 15 + 10                       # 左内距 + 盾牌 + 间隔
+        if self.badge:
+            w += 6 + 8 + adv(f"{min(99, self.badge)} 条风险") + 10
+        if self.sync_badge and self.sync_state != "off":
+            w += 10 + 14 + adv(f"{min(99, self.sync_badge)}") + 14
+        if not self.badge and not self.sync_badge and self.sync_state != "off":
+            w += 8 + 14
+        w += 16                                # 右内距
+        return max(self.WIDTH_IDLE, min(self.WIDTH_MAX, int(w)))
+
+    def _relayout(self, animate: bool = True) -> None:
+        """内容变了 → 改弹簧目标。位置与速度**保持**（从当前呈现值重目标，§3）。"""
+        if not QThread.currentThread().isMainThread():
+            QTimer.singleShot(0, lambda: self._relayout(animate))
+            return
+        self._w_target = float(self._target_width())
+        # 2026-11-19（用户截图「3 条风」被裁）：变宽**立即**生效，不走弹簧。
+        # 实测事件循环被同步定时器/重绘占满时，16ms 的弹簧积分器会饿死 → 窗口仍停在安静态
+        # 宽度，而 update() 已经按新文案重画 → 文字被窗口右缘裁掉。收窄仍走弹簧（有回弹感）。
+        if abs(self._w_target - self._w) > 2:
+            # 2026-11-19（用户报「没命中时不回到小岛样子」）：宽度变化一律立即生效。
+            # 弹簧积分器在事件循环繁忙时会饿死 → 岛停在旧宽度（放大后收不回去 / 文字被裁）。
+            self._w, self._w_vel = self._w_target, 0.0
+            self._set_w(int(round(self._w)))
+            return
+        ok = True
+        try:
+            from .panel import animations_enabled
+            ok = animate and animations_enabled()
+        except Exception:
+            ok = animate
+        if not ok:
+            self._w, self._w_vel = self._w_target, 0.0
+            self._set_w(int(self._w))
+            return
+        if self._anim is None:
+            self._anim = QTimer(self)
+            self._anim.setInterval(16)         # ~60fps，显示器同步感（§11）
+            self._anim.timeout.connect(self._anim_step)
+        self._anim.start()
+
+    def _anim_step(self) -> None:
+        # 二阶弹簧：a = w0²(T−x) − 2·w0·v，ζ=1（临界阻尼，Apple UI 默认档）
+        w0 = 2.0 * 3.141592653589793 / self.SPRING_RESPONSE
+        dt = 0.016
+        a = w0 * w0 * (self._w_target - self._w) - 2.0 * w0 * self._w_vel
+        self._w_vel += a * dt
+        self._w += self._w_vel * dt
+        if abs(self._w_target - self._w) < 0.5 and abs(self._w_vel) < 4.0:
+            self._w, self._w_vel = self._w_target, 0.0
+            self._anim.stop()
+        self._set_w(int(round(self._w)))
+
+    def _set_w(self, w: int) -> None:
+        w = max(60, min(480, int(w)))
+        cur = self.width()
+        if w != cur:
+            # 保持左上角锚定：只往右长，不往左缩（§7 空间一致性——从源生长）
+            self.setFixedSize(w, self.SIZE)
+            # 2026-11-19（用户截图「3 条风」被截断）：悬浮岛默认贴在屏幕右上角，胶囊变宽时是
+            # 向右生长的 → 超出屏幕右缘的那部分直接被切掉（badge 文字被切掉最后一个字）。
+            # 规则：右边越界就改成「右缘锚定」，等宽向左生长；整体仍夹在虚拟桌面内。
+            try:
+                vb = self._clamp_bounds()
+                if self.x() + w > vb.right():
+                    nx = max(vb.left(), vb.right() - w)
+                    if nx != self.x():
+                        self.move(nx, self.y())
+            except Exception:
+                pass
+        self.update()
+
+    # ------------------------------------------------------------------ 绘制（液态玻璃）
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        rect = QRectF(3, 3, self.SIZE - 6, self.SIZE - 6)
+        try:
+            self._paint_island(painter)
+        finally:
+            painter.end()
 
-        # 阴影 + 圆底
+    def _paint_island(self, painter) -> None:
+        from PySide6.QtGui import QFontMetrics
+        W, H = self.width(), self.SIZE
+        radius = H / 2
+        body = QRectF(3, 3, W - 6, H - 6)
+
+        # 0) 底部柔投影：两层扩散的胶囊（§12 大面 = 厚投影；按压时收紧 = 贴手）
+        press = self._pressed
+        sp = 2 if press else 3
+        dy = 1 if press else 2
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(18, 35, 59, 46))
-        painter.drawEllipse(rect.adjusted(1, 2, 1, 2))
-        base = QColor("#2457D6") if self.annotations_on else QColor("#8A97A8")
-        if self._hover:
-            base = base.lighter(112)
-        painter.setBrush(base)
-        painter.drawEllipse(rect)
+        painter.setBrush(QColor(0, 0, 0, 46))
+        painter.drawRoundedRect(body.adjusted(sp, dy + sp, -sp, dy - sp + 2), radius, radius)
+        painter.setBrush(QColor(0, 0, 0, 78))
+        painter.drawRoundedRect(body.adjusted(sp, dy + 1, -sp, dy - 1), radius, radius)
 
-        # 外圈高光，让它在任何背景上都显眼
-        painter.setPen(QPen(QColor(255, 255, 255, 200), 2))
+        # 1) 玻璃本体：垂直渐变，上亮下暗 + 半透明（桌面在背后若隐若现）
+        at = self.ALPHA_TOP if self.annotations_on else int(self.ALPHA_TOP * 0.62)
+        ab = self.ALPHA_BOTTOM if self.annotations_on else int(self.ALPHA_BOTTOM * 0.62)
+        if self._hover and not press:
+            at = min(255, at + 26)            # 悬停：玻璃更实一点（§1 即时反馈）
+        if press:
+            at = max(0, at - 40)              # 按压：瞬间变暗（不是等 release）
+        grad = QLinearGradient(0, body.top(), 0, body.bottom())
+        grad.setColorAt(0.0, QColor(*self.GLASS_TOP, at))
+        grad.setColorAt(0.5, QColor((self.GLASS_TOP[0] + self.GLASS_BOTTOM[0]) // 2,
+                                     (self.GLASS_TOP[1] + self.GLASS_BOTTOM[1]) // 2,
+                                     (self.GLASS_TOP[2] + self.GLASS_BOTTOM[2]) // 2, (at + ab) // 2))
+        grad.setColorAt(1.0, QColor(*self.GLASS_BOTTOM, ab))
+        painter.setBrush(grad)
+        # 1px 描边：整体很淡，光感主要靠下一条 specular 边
+        painter.setPen(QPen(QColor(255, 255, 255, 44), 1))
+        painter.drawRoundedRect(body, radius, radius)
+
+        # 2) specular 高光边：沿上缘的亮弧（§12：bright top edge = light catching the material）
+        top_arc = QPainterPath()
+        top_arc.moveTo(body.left() + 6, body.top() + 1.2)
+        top_arc.lineTo(body.right() - 6, body.top() + 1.2)
+        rim = QLinearGradient(0, 0, body.width(), 0)
+        rim.setColorAt(0.0, QColor(255, 255, 255, 0))
+        rim.setColorAt(0.5, QColor(255, 255, 255, 150 if self._hover else 118))
+        rim.setColorAt(1.0, QColor(255, 255, 255, 0))
+        painter.setPen(QPen(rim, 1.2))
         painter.setBrush(Qt.NoBrush)
-        painter.drawEllipse(rect.adjusted(1.5, 1.5, -1.5, -1.5))
+        painter.drawPath(top_arc)
 
-        # 盾牌 + 勾（表示"守护中"）
-        pen = QPen(QColor(255, 255, 255), 1.8)
-        painter.setPen(pen)
+        # 3) 下缘内阴影：玻璃厚度（暗弧压在下缘）
+        bottom_arc = QPainterPath()
+        bottom_arc.moveTo(body.left() + 8, body.bottom() - 1.6)
+        bottom_arc.lineTo(body.right() - 8, body.bottom() - 1.6)
+        inner = QLinearGradient(0, 0, body.width(), 0)
+        inner.setColorAt(0.0, QColor(0, 0, 0, 0))
+        inner.setColorAt(0.5, QColor(0, 0, 0, 96))
+        inner.setColorAt(1.0, QColor(0, 0, 0, 0))
+        painter.setPen(QPen(inner, 1.6))
+        painter.drawPath(bottom_arc)
+
+        # 4) 内容（vibrancy：玻璃面上的文字要高对比、稍重，不放饱和色）
+        x = 15
+        cy = H / 2
+        if self.agent_state != "IDLE":
+            # agent 状态点（最左）：蓝=分析中 / 琥珀=决策中 / 绿=同步中
+            agent_col = {"MONITORING": QColor(120, 170, 255, 190),
+                         "ANALYZING": QColor(74, 144, 226, 230),
+                         "DECIDING": QColor(240, 180, 41, 230),
+                         "SYNCING": QColor(108, 199, 87, 230),
+                         "REPORTING": QColor(108, 199, 87, 230)}.get(self.agent_state)
+            if agent_col is not None:
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(agent_col)
+                painter.drawEllipse(QRectF(7, cy - 3, 6, 6))
+        shield = QRectF(x, cy - 8, 14, 16)
+        painter.setPen(QPen(QColor(255, 255, 255, 235), 1.6))
         path = QPainterPath()
-        cx, cy = self.SIZE / 2, self.SIZE / 2
-        shield = QRectF(cx - 7.5, cy - 9, 15, 18)
         path.moveTo(shield.left(), shield.top() + 3)
         path.quadTo(shield.left(), shield.top(), shield.center().x(), shield.top())
         path.quadTo(shield.right(), shield.top(), shield.right(), shield.top() + 3)
         path.quadTo(shield.right(), shield.bottom() - 4, shield.center().x(), shield.bottom())
         path.quadTo(shield.left(), shield.bottom() - 4, shield.left(), shield.top() + 3)
         painter.drawPath(path)
-        if not self.annotations_on:                      # 关闭时画一条斜杠
-            painter.drawLine(int(cx - 9), int(cy + 9), int(cx + 9), int(cy - 9))
+        if not self.annotations_on:                      # 关闭：盾牌上一道斜杠
+            painter.drawLine(int(shield.left() - 3), int(shield.bottom()),
+                             int(shield.right() + 3), int(shield.top()))
 
-        # 命中数角标（右上，危险色）
+        x = shield.right() + 10
+        f = self._island_font()
+        fm = QFontMetrics(f)
+        painter.setFont(f)
+        th = fm.height()
+        white = QColor(255, 255, 255, 242 if self.annotations_on else 150)
+
         if self.badge:
-            badge = QRectF(self.SIZE - 20, 0, 18, 18)
+            # 红点 + 「N 条风险」：系统红在玻璃上更亮一档
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor("#B42332"))
-            painter.drawEllipse(badge)
-            painter.setPen(QColor(255, 255, 255))
-            font = QFont("Microsoft YaHei", 7)
-            font.setBold(True)
-            painter.setFont(font)
-            painter.drawText(badge, Qt.AlignCenter, str(min(99, self.badge)))
+            painter.setBrush(QColor(255, 69, 58, 230))
+            painter.drawEllipse(QRectF(x, cy - 3, 6, 6))
+            x += 6 + 8
+            txt = f"{min(99, self.badge)} 条风险"
+            # 2026-11-19：绘制矩形也按"中文字体实测宽度"给足（原 QFontMetrics 低估 CJK 宽度 → 裁字）
+            tw_badge = self._adv(fm, txt)
+            painter.setPen(white)
+            painter.drawText(QRectF(x, (H - th) / 2, tw_badge + 4, th),
+                             Qt.AlignLeft | Qt.AlignVCenter, txt)
+            x += tw_badge + 10
 
-        # ContractMind 同步角标（左下，主色；未连接时画灰点）
-        if self.sync_badge or self.sync_state != "off":
-            colour = {"ok": "#23715A", "warn": "#946200"}.get(self.sync_state, "#8A97A8")
-            dot = QRectF(0, self.SIZE - 20, 18, 18)
+        if self.sync_badge and self.sync_state != "off":
+            # 琥珀小胶囊：半透明琥珀底 + 亮琥珀字（颜色放在实心层，§12）
+            # 2026-11-19：未连接（state=off）时不显示待回传计数——那个数字永远停在 99，
+            # 岛被它撑着收不回去，用户看到的「永远不会变成小岛」就是它。
+            txt = f"{min(99, self.sync_badge)}"
+            tw = self._adv(fm, txt)
+            pill = QRectF(x, (H - 24) / 2, tw + 20, 24)
+            painter.setPen(QPen(QColor(240, 180, 41, 96), 1))
+            painter.setBrush(QColor(240, 180, 41, 42))
+            painter.drawRoundedRect(pill, 12, 12)
+            painter.setPen(QColor(255, 194, 77, 240))
+            painter.drawText(pill, Qt.AlignCenter, txt)
+        elif self.sync_state != "off":
+            dot_col = QColor(52, 199, 153) if self.sync_state == "ok" else (
+                QColor(240, 180, 41) if self.sync_state == "warn" else QColor(255, 255, 255, 120))
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(colour))
-            painter.drawEllipse(dot)
-            painter.setPen(QColor(255, 255, 255))
-            font = QFont("Microsoft YaHei", 7)
-            font.setBold(True)
-            painter.setFont(font)
-            text = str(min(99, self.sync_badge)) if self.sync_badge else ("✓" if self.sync_state == "ok" else "!")
-            painter.drawText(dot, Qt.AlignCenter, text)
-        painter.end()
+            painter.setBrush(dot_col)
+            painter.drawEllipse(QRectF(W - 17, cy - 3.5, 7, 7))
 
     def set_badge(self, count: int, hint: str = "") -> None:
-        """右上角命中数角标；并把条数写进悬停提示（角标太小，看不清就悬停）。"""
+        """本屏命中数 → 岛弹簧伸长显示「N 条风险」。"""
         self.badge = max(0, int(count))
         if hint:
             self._hit_hint = hint
-        tips = ["ContractSentinel · 单击打开设置"]
-        if self.badge:
-            tips.append(f"本屏命中 {self.badge} 条" + (f"（{self._hit_hint}）" if self._hit_hint else ""))
-        tips.append(self._sync_hint)
-        self.setToolTip("\n".join(tips))
-        self.update()
+        self._update_tip()
+        self._relayout()
 
     def set_sync_badge(self, pending: int, state: str = "off", hint: str = "") -> None:
-        """左下角同步角标：待回传条数 + 连接档位；并同步鼠标悬停提示。"""
+        """待回传条数 + 连接档位 → 琥珀胶囊 / 安静状态点。"""
         self.sync_badge = max(0, int(pending))
         self.sync_state = state or "off"
         self._sync_hint = hint or self._sync_hint
+        self._update_tip()
+        self._relayout()
+
+    def set_agent_state(self, state: str) -> None:
+        """Agent 状态 → 岛最左小圆点（蓝=分析中 / 琥珀=决策中 / 绿=同步中）。"""
+        self.agent_state = state or "IDLE"
+        self._update_tip()
+        self.update()
+
+    def _update_tip(self) -> None:
         tips = ["ContractSentinel · 单击打开设置"]
         if self.badge:
             tips.append(f"本屏命中 {self.badge} 条" + (f"（{self._hit_hint}）" if self._hit_hint else ""))
         tips.append(self._sync_hint)
+        if self.agent_state != "IDLE":
+            cn = {"MONITORING": "监控中", "ANALYZING": "分析中", "DECIDING": "决策中",
+                  "SYNCING": "同步中", "REPORTING": "汇报中"}.get(self.agent_state, self.agent_state)
+            tips.append(f"Agent：{cn}")
         self.setToolTip("\n".join(tips))
-        self.update()
 
-    # ------------------------------------------------------------------ 交互
+    # ------------------------------------------------------------------ 交互（与旧版一致）
     def enterEvent(self, event) -> None:  # noqa: N802
         self._hover = True
         self.update()
@@ -316,7 +567,8 @@ class FloatingIcon(QWidget):
         if event.button() == Qt.LeftButton:
             self._press_pos = event.globalPosition().toPoint()
             self._drag_origin = self.pos()
-            self._pressed = True
+            self._pressed = True                 # §1：按压瞬间给反馈，不等 release
+            self.update()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
         if self._pressed and self._drag_origin is not None and self._press_pos is not None:
@@ -324,17 +576,34 @@ class FloatingIcon(QWidget):
             if delta.manhattanLength() > self.DRAG_THRESHOLD:
                 self.move(self._drag_origin + delta)
                 self.clamp_to_screen()
+                self.dragged.emit()
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() != Qt.LeftButton:
             return
         moved = self._drag_origin is not None and (self.pos() - self._drag_origin).manhattanLength() > self.DRAG_THRESHOLD
         self._pressed = False
+        self.update()
         if moved:
             self.moved.emit(self.x(), self.y())
         else:
             self.clicked.emit()
 
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        """右键菜单：设置页 / 打开面板 / 退出（2026-11-11：设置页是独立窗口）。"""
+        menu = QMenu(self)
+        menu.addAction("设置页")
+        menu.addAction("打开面板")
+        menu.addAction("退出")
+        action = menu.exec(event.globalPos())
+        if action is None:
+            return
+        if action.text() == "设置页":
+            self.open_settings_page.emit()
+        elif action.text() == "打开面板":
+            self.open_panel.emit()
+        else:
+            self.quit_requested.emit()
 
 # --------------------------------------------------------------------------- 设置面板
 
@@ -491,8 +760,6 @@ class _CmBridge(QObject):
     """把后台线程的状态文本marshal回 GUI 线程（Qt 信号跨线程自动排队）。"""
 
     status = Signal(str, str, str)
-    login_finished = Signal(bool, str)
-    status_meta = Signal(str, int, str)
     contracts = Signal(list)
     review = Signal(str, str)
     risks = Signal(list, str)
@@ -501,7 +768,41 @@ class _CmBridge(QObject):
     archive = Signal(str, str)
     hit_ai = Signal(str, bool, str)          # (hit_id, 成功?, 回答或错误) —— 卡片上"询问 AI 助手"的异步回答
     missing = Signal(list, str)              # (缺失条款名列表, 合同标识) —— 悬浮球旁边的红色提示
-    library_refresh = Signal()
+    agent_event = Signal(object)             # Agent 活动（Activity）—— 岛状态点 + 面板 Agent 卡行
+
+
+
+def compute_panel_placement(screen, island_rect: tuple, w: int, h: int) -> tuple:
+    """四向选边（Apple 灵动岛弹层的做法）：left/right/bottom/top 里挑剩余空间最大的一侧。
+
+    锚定边始终面向岛：
+      left   -> 面板右缘 = 岛左缘 - 10
+      right  -> 面板左缘 = 岛右缘 + 10
+      bottom -> 面板上缘 = 岛下缘 + 10
+      top    -> 面板下缘 = 岛上缘 - 10
+    垂直轴对岛中心。返回 (side, (x, y, w, h))，矩形已夹进屏幕可用区。
+    全部方向都放不下时（极窄屏）取“越界最少”的方向兜底。
+    """
+    SL, ST = screen.left() + 8, screen.top() + 8
+    SR, SB = screen.right() - 8, screen.bottom() - 8
+    ix0, iy0, ix1, iy1 = island_rect
+    cx = (ix0 + ix1) // 2
+    cy = (iy0 + iy1) // 2
+    pad = 10
+    cands = []
+    y = max(ST, min(cy - h // 2, SB - h))
+    x = ix0 - w - pad
+    cands.append(("left", (max(SL, min(x, SR - w)), y, w, h), x - SL, x >= SL))
+    x = ix1 + pad
+    cands.append(("right", (max(SL, min(x, SR - w)), y, w, h), SR - (x + w), x + w <= SR))
+    x = max(SL, min(cx - w // 2, SR - w))
+    y = iy1 + pad
+    cands.append(("bottom", (x, max(ST, min(y, SB - h)), w, h), SB - (y + h), y + h <= SB))
+    y = iy0 - h - pad
+    cands.append(("top", (x, max(ST, min(y, SB - h)), w, h), y - ST, y >= ST))
+    fitting = [c for c in cands if c[3]]
+    side, rect, _slack, _ok = max(fitting or cands, key=lambda c: c[2])
+    return side, (max(SL, min(rect[0], SR - w)), max(ST, min(rect[1], SB - h)), w, h)
 
 
 class ControlCenter:
@@ -515,6 +816,7 @@ class ControlCenter:
         self.settings_path = settings_path
         self.on_status = on_status
         self.hidden_once = False
+        self._panel_open = False
 
         appearance = settings.appearance
         state = {
@@ -529,8 +831,12 @@ class ControlCenter:
             "hotkey": getattr(appearance, "hide_hotkey", "Ctrl+Alt+H"),
             "rescan_hotkey": getattr(appearance, "rescan_hotkey", DEFAULT_RESCAN_HOTKEY),
             "auto_archive": bool(getattr(self._sync_cfg(), "archive_contracts", False)),
-            "base_url": str(getattr(self._sync_cfg(), "contractmind_base_url", "")),
-            "last_username": str(getattr(self._sync_cfg(), "last_username", "")),
+            "agent_tier": int(getattr(settings.agent, "autonomy_tier", 2)),
+            "agent_auto_archive": bool(getattr(settings.agent, "auto_archive", False)),
+            "agent_auto_threshold": int(round(float(getattr(settings.agent, "auto_threshold", 0.85)) * 100)),
+            "agent_ask_threshold": int(round(float(getattr(settings.agent, "ask_threshold", 0.60)) * 100)),
+            "experimental_enabled": bool(getattr(appearance, "experimental_enabled", False)),
+            "panel_widgets": dict(getattr(appearance, "panel_widgets", {}) or {}),
         }
         self.icon = FloatingIcon(enabled=state["annotations_visible"],
                                  exclude_from_capture=bool(getattr(appearance, "exclude_from_capture", True))
@@ -543,6 +849,8 @@ class ControlCenter:
             self.icon.place_default()
         self.icon.clicked.connect(self.toggle_panel)
         self.icon.moved.connect(self._on_icon_moved)
+        self.icon.dragged.connect(self._follow_panel)
+        self._last_user_drag = 0.0   # 2026-11-11 自动回锚：上次用户拖岛的时间戳
 
         self.panel = ControlPanel(state, state["hotkey"], state["rescan_hotkey"])
         self.panel.settings_changed.connect(self.apply)
@@ -578,30 +886,56 @@ class ControlCenter:
         self._cm_archive_name = ""
         # 当前文档的指纹（后台结论回来后按它挂到原文上）
         self._current_fingerprint = ""
-        self._cm_watchers: set[tuple[int, str]] = set()
-        self._cm_review_synced: set[tuple[int, str]] = set()
-        self._cm_watch_retry: dict[tuple[int, str], float] = {}
-        self._cm_watch_lock = threading.Lock()
-        self._cm_watch_stop = threading.Event()
-        self.read_only_sync = False
         # 后台结论已就绪时的回调（由 main() 挂到覆盖层，让它重新定位）
         self.on_remote_ready = None
         try:
             from .contractmind_sync import ContractMindSync
 
-            self.cm_sync = ContractMindSync(base_url=state["base_url"] or None)
+            self.cm_sync = ContractMindSync()
         except Exception as exc:              # 同步模块不可用不影响组件主功能
             print(f"[warn] ContractMind 同步不可用：{type(exc).__name__}: {exc}", flush=True)
+
+        # ---------------- Agent 化（docs/18）：共享大脑 + 策略 + 主循环 + 技能 ----------------
+        self.agent_skills = None
+        self.shared_brain = None
+        self.agent_sync = None
+        self.agent_loop = None
+        self.decision_store = None
+        # 注意：不要再建 self.agent_feed_hook 实例属性——它会遮蔽下面同名的方法，
+        # main() 里 `engine.agent_feed = control.agent_feed_hook` 就会拿到 None（2026-11-11 修）。
+        try:
+            from .agent import AgentLoop, SharedBrain, SkillManager, SyncCoordinator
+            from .decisions import DecisionStore
+
+            self.decision_store = DecisionStore()
+            self.agent_skills = SkillManager()
+            self.shared_brain = SharedBrain(self.cm_sync)
+            self.agent_sync = SyncCoordinator(self.cm_sync, self.decision_store)
+            self.agent_loop = AgentLoop(self.shared_brain, cm_sync=self.cm_sync, sync=self.agent_sync,
+                                        settings=self.settings, on_event=self._on_agent_event)
+            self.agent_loop.start()
+        except Exception as exc:
+            print(f"[warn] Agent 不可用（不影响组件主功能）：{type(exc).__name__}: {exc}", flush=True)
+
+        # 设置页（2026-11-11）：独立窗口，卡包式（功能 / 显示 / 技能）。
+        # 齿轮与岛的右键都进这里；值走 panel values() 同款格式 → apply() 落盘并应用。
+        try:
+            from .settings_page import SettingsPage
+            self.settings_page = SettingsPage(self.settings, getattr(self, "agent_skills", None), self)
+            self.settings_page.settings_changed.connect(self.apply)
+            self.panel.settings_page_requested.connect(self._open_settings_page)
+            self.icon.open_settings_page.connect(self._open_settings_page)
+            self.icon.open_panel.connect(self.toggle_panel)
+            self.icon.quit_requested.connect(self._quit)
+        except Exception as exc:
+            print(f"[warn] 设置页不可用：{type(exc).__name__}: {exc}", flush=True)
+            self.settings_page = None
         self.panel.cm_login_clicked.connect(self._cm_login)
-        self.panel.cm_endpoint_changed.connect(self._cm_change_endpoint)
         self.panel.cm_action.connect(self._cm_action)
         self.panel.cm_contract_selected.connect(self._cm_contract_selected)
         self._cm_bridge = _CmBridge()
-        self._cm_bridge.library_refresh.connect(self.refresh_library, Qt.QueuedConnection)
+        self._cm_bridge.agent_event.connect(self._apply_agent_event)
         self._cm_bridge.status.connect(self.panel.set_contractmind_status)
-        self._cm_bridge.login_finished.connect(self._cm_login_finished)
-        self._cm_bridge.status_meta.connect(self._cm_status_meta)
-        self._cm_login_busy = False
         self._cm_bridge.contracts.connect(self.panel.set_contract_list)
         self._cm_bridge.review.connect(self.panel.set_contract_review)
         self._cm_bridge.risks.connect(self.panel.set_contract_risks)
@@ -621,6 +955,10 @@ class ControlCenter:
         self._lib_timer = QTimer()
         self._lib_timer.timeout.connect(self.refresh_library)
         self._lib_timer.start(10000)
+        # 2026-11-11 自动回锚：岛被幽灵屏挪走（非用户拖）时拉回保存位置，5 秒一查
+        self._reanchor_timer = QTimer()
+        self._reanchor_timer.timeout.connect(self._auto_reanchor)
+        self._reanchor_timer.start(5000)
 
         self.hotkeys = HotkeyManager(int(self.icon.winId()), 1)          # 临时隐藏本次显示
         self.panel_hotkeys = HotkeyManager(int(self.icon.winId()), 2)    # 打开设置面板
@@ -628,6 +966,26 @@ class ControlCenter:
         self.apply(dict(state), initial=True)
         ok_panel, msg_panel = self.panel_hotkeys.register(self.PANEL_HOTKEY, self.toggle_panel)
         self.panel_hotkey_result = (ok_panel, msg_panel)
+
+    # ------------------------------------------------------------------ Agent（docs/18）
+    def _on_agent_event(self, act) -> None:
+        """AgentLoop 工作线程 → 信号（自动排队到 GUI 线程）。"""
+        self._cm_bridge.agent_event.emit(act)
+
+    _AGENT_STATE_CN = {"IDLE": "待命", "MONITORING": "监控中", "ANALYZING": "分析中",
+                       "DECIDING": "决策中", "SYNCING": "同步中", "REPORTING": "汇报中"}
+
+    def _apply_agent_event(self, act) -> None:
+        state_cn = self._AGENT_STATE_CN.get(getattr(act, "state", ""), "待命")
+        brain = self.shared_brain.label() if self.shared_brain else "大脑离线（规则模式）"
+        self.panel.set_agent_view(state_cn, brain, getattr(act, "detail", ""))
+        self.icon.set_agent_state(getattr(act, "state", "IDLE"))
+
+    def agent_feed_hook(self, findings, doc_hash, window_title, contract_id=None, local=None) -> None:
+        """覆盖层引擎把本轮 findings 喂给 agent（分析线程调用，内部线程安全）。"""
+        if self.agent_loop is not None:
+            self.agent_loop.feed_findings(findings, doc_hash, window_title,
+                                          contract_id=contract_id, local=local)
 
     def trigger_rescan(self) -> None:
         """按快捷键 / 点面板：立刻丢掉当前标注、重新识别并框选一遍。
@@ -773,11 +1131,6 @@ class ControlCenter:
             self._cm_note_once(f"archived:{path}",
                               f"[归档] 已归档过（#{archived}），跳过：{name}")
             self._cm_archive_ui(f"归档：已归档 #{archived}｜{name}", "ok")
-            if self.cm_sync.logged_in:
-                self._cm_watch_review(int(archived), fingerprint=fingerprint, name=name)
-            return
-        if self.read_only_sync:
-            self._cm_archive_ui(f"只读验证：{name}，仅同步已有审核结果", "off")
             return
         if not self.auto_archive_on:
             self._cm_note_once(f"off:{path}",
@@ -814,8 +1167,8 @@ class ControlCenter:
                         self._cm_bridge.select.emit(int(cid))
                     except Exception:
                         pass
-                    self._cm_bridge.library_refresh.emit()
-                    self._cm_watch_review(int(cid), fingerprint=fingerprint, name=name)
+                    self.refresh_library()
+                    self._cm_watch_review(int(cid))
                 else:
                     print(f"[归档] 自动归档未完成：{name}｜{msg}", flush=True)
                     self._cm_archive_ui(f"归档：失败｜{name}\n{msg}", "warn")
@@ -824,27 +1177,21 @@ class ControlCenter:
 
         threading.Thread(target=work, name="cm-auto-archive", daemon=True).start()
 
-    def _cm_apply_remote_risks(self, contract_id: int, fingerprint: str = "") -> int:
+    def _cm_apply_remote_risks(self, contract_id: int) -> int:
         """把对方的评审结论存进合同库，并让覆盖层重新按这些结论去框原文。
 
         这是用户要的那条链路：**归档 → 后台评估 → 组件把评估结论框到对应原文上并展开说明**。
         """
         if self.cm_sync is None or not contract_id:
             return 0
-        # 由发起该审核的文档绑定结果，不能读取切换后的当前文档来决定归属。
-        fp = fingerprint
+        fp = self._current_fingerprint
         if not fp:
             print("[后台] 评审完成，但拿不到文档指纹，无法把结论挂到原文上", flush=True)
-            return -1
-        try:
-            n = self.cm_sync.fetch_and_store_risks(int(contract_id), fp)
-        except Exception:
-            return -1
-        if n < 0:
-            return n
+            return 0
+        n = self.cm_sync.fetch_and_store_risks(int(contract_id), fp)
         print(f"[后台] 已接收 ContractMind 评审结论：{n} 条（将按原文定位框选）", flush=True)
         hook = getattr(self, "on_remote_ready", None)
-        if callable(hook) and fp == self._current_fingerprint:
+        if callable(hook):
             try:
                 hook()
             except Exception as exc:
@@ -971,11 +1318,17 @@ class ControlCenter:
                 extra = getattr(st, "extra", {}) or {}
                 if extra.get("server"):
                     detail += f"\n服务端：{extra['server']}"
-                # 顶部胶囊：v1.2 · 已连接（规范：右上角只放一个文档/版本胶囊）
-                self._cm_bridge.status_meta.emit(
-                    f"v1.2 · {'已连接' if tone == 'ok' else head}",
-                    int(getattr(st, "pending_feedback", 0) or 0),
-                    "danger" if not st.reachable else "warn")
+                # 顶部胶囊：只放连接状态（未连接用琥珀语气提醒；版本号不进标题栏）
+                try:
+                    self.panel.set_chip(head, tone="" if tone == "ok" else "warn")
+                except Exception:
+                    pass
+                # 「回传决策」上的待处理角标（规范：待处理动作给个数字）
+                try:
+                    pending_n = int(getattr(st, "pending_feedback", 0) or 0)
+                    self.panel.set_feedback_badge(pending_n, "danger" if not st.reachable else "warn")
+                except Exception:
+                    pass
                 # 「打开即自动归档」开着却没登录 = 这个功能等于没开，必须在面板上说出来
                 if self.auto_archive_on and not st.logged_in:
                     detail += "\n⚠ 打开即自动归档：已开启但**未登录**，无法归档——请点「登录」"
@@ -990,7 +1343,8 @@ class ControlCenter:
                     except Exception:
                         base_url = "http://127.0.0.1:8000/api/v1"
                     detail += (f"\n⚠ 连不上 ContractMind 后端：{base_url}"
-                               f"\n请启动对应的后端，或在连接页修改服务地址。")
+                               f"\n   ① 先启动它（uvicorn 监听 127.0.0.1:8000）"
+                               f"\n   ② 端口不同就改 storage\\settings.json 的 sync.contractmind_base_url")
                     tone = "warn"
                 self._cm_ui(head, detail, tone)
                 self._cm_badge(st)
@@ -1140,70 +1494,30 @@ class ControlCenter:
         threading.Thread(target=work, name="cm-risks", daemon=True).start()
 
     def _cm_login(self) -> None:
-        if self._cm_login_busy:
-            return
         user, pwd = self.panel.contractmind_credentials()
         if not user or not pwd:
-            self.panel.set_login_result(False, "请填写账号和密码；使用当前服务网页的账号。")
+            self._cm_ui("未登录", "请先填写 ContractMind 账号与密码（密码只存内存，不落盘）", "warn")
             return
         if self.cm_sync is None:
             self._cm_ui("不可用", "同步模块未加载", "off")
             return
         self._cm_ui("登录中…", "", "warn")
-        self._cm_login_busy = True
-        self.panel.set_login_busy(True)
 
         def work() -> None:
-            try:
-                ok, msg = self.cm_sync.login(user, pwd)
-            except Exception:
-                ok, msg = False, "无法连接服务，请检查服务地址和后端运行状态。"
-            self._cm_bridge.login_finished.emit(ok, msg)
+            ok, msg = self.cm_sync.login(user, pwd)
+            self._cm_ui("已登录" if ok else "登录失败", msg, "ok" if ok else "warn")
+            if ok:
+                self._cm_refresh_status(force=True)
 
         threading.Thread(target=work, name="cm-login", daemon=True).start()
 
-    def _cm_login_finished(self, ok: bool, message: str) -> None:
-        self._cm_login_busy = False
-        self.panel.set_login_result(ok, message)
-        self._cm_ui("已登录" if ok else "登录失败", message, "ok" if ok else "warn")
-        if ok:
-            self._sync_cfg().last_username = self.panel.ed_cm_user.text().strip()
-            self.settings.save(self.settings_path)
-            self._cm_refresh_status(force=True)
-            if callable(self.on_remote_ready):
-                self.on_remote_ready()
-
-    def _cm_status_meta(self, chip: str, pending: int, tone: str) -> None:
-        self.panel.set_chip(chip)
-        self.panel.set_feedback_badge(pending, tone)
-
-    def _cm_change_endpoint(self, value: str) -> None:
-        from urllib.parse import urlsplit, urlunsplit
-        if self._cm_login_busy or self._cm_thread_busy:
-            self.panel.set_login_result(False, "连接检查正在进行，请稍后再修改地址。")
-            return
-        try:
-            parsed = urlsplit(value.strip())
-            if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
-                raise ValueError("invalid endpoint")
-            path = parsed.path.rstrip("/")
-            if path not in ("", "/api/v1") or parsed.query or parsed.fragment:
-                raise ValueError("invalid API path")
-            base_url = urlunsplit((parsed.scheme, parsed.netloc, "/api/v1", "", ""))
-            from .contractmind_sync import ContractMindSync
-            sync = ContractMindSync(base_url=base_url)
-        except Exception:
-            self.panel.set_login_result(False, "请输入完整服务地址，例如 http://127.0.0.1:8001/api/v1。")
-            return
-        self.cm_sync = sync
-        self._sync_cfg().contractmind_base_url = base_url
-        self.settings.save(self.settings_path)
-        self.panel.ed_cm_endpoint.setText(base_url)
-        self.panel.ed_cm_pwd.clear()
-        self.panel.set_login_result(True, "服务地址已更新，请使用对应网页账号登录。")
-        self._cm_refresh_status(force=True)
-
     def _cm_action(self, action: str) -> None:
+        if action == "rescan":              # 键帽点击 = 快捷键同效
+            self.trigger_rescan()
+            return
+        if action == "hide_once":
+            self.hide_once()
+            return
         if self.cm_sync is None:
             self._cm_ui("不可用", "同步模块未加载", "off")
             return
@@ -1232,11 +1546,11 @@ class ControlCenter:
                         self._cm_contract_id = int(cid)
                         self._cm_archive_name = Path(path).name
                         # 手动归档也要写归档标记，否则同一份之后会被自动归档再传一遍
-                        fp = self._cm_mark_archived(path, int(cid), Path(path).name)
+                        self._cm_mark_archived(path, int(cid), Path(path).name)
                         self._cm_archive_ui(
                             f"归档：已归档 #{cid}｜{Path(path).name}　（评审已触发）", "ok")
-                        self._cm_bridge.library_refresh.emit()
-                        self._cm_watch_review(int(cid), fingerprint=fp or "", name=Path(path).name, force=True)
+                        self.refresh_library()
+                        self._cm_watch_review(int(cid))
                     self._cm_ui("已归档" if ok else "归档未完成", msg, "ok" if ok else "warn")
                 elif action == "feedback":
                     self._cm_ui("回传中…", "", "warn")
@@ -1284,68 +1598,50 @@ class ControlCenter:
         """
         return int(self._cm_contract_id or self._cm_last_contract_id() or 0)
 
-    def _cm_watch_review(self, contract_id: int, tries: int | None = None,
-                         delay_s: float = 5.0, *, fingerprint: str = "",
-                         name: str = "", force: bool = False) -> None:
-        """持续追踪至审核结束；捕获文档指纹，重启后能继续同步已有归档。"""
-        fp = fingerprint or self._current_fingerprint
-        watch_key = (int(contract_id), fp)
-        with self._cm_watch_lock:
-            if watch_key in self._cm_watchers:
-                return
-            if not force and watch_key in self._cm_review_synced:
-                return
-            if time.monotonic() < self._cm_watch_retry.get(watch_key, 0):
-                return
-            self._cm_watchers.add(watch_key)
+    def _cm_watch_review(self, contract_id: int, tries: int = 6, delay_s: float = 5.0) -> None:
+        """归档后追几轮评审进度（对方评审是异步任务），完成或到底就停。"""
 
         def work() -> None:
-            attempt = 0
-            try:
-                while not self._cm_watch_stop.is_set() and (tries is None or attempt < max(1, tries)):
-                    if self.cm_sync is None or not getattr(self.cm_sync, "logged_in", True):
-                        return
-                    attempt += 1
-                    try:
-                        summary = self.cm_sync.contract_summary(contract_id) or {}
-                    except Exception:
-                        summary = {}
-                    status = str(summary.get("status") or "").upper()
-                    task_status = str(summary.get("task_status") or "").upper()
-                    done = status == "COMPLETED" or task_status in ("COMPLETED", "SUCCESS", "DONE")
-                    failed = status == "FAILED" or task_status == "FAILED"
-                    current = bool(fp) and fp == self._current_fingerprint
-                    if summary and current:
-                        levels = summary.get("levels") or {}
-                        zh = {"HIGH": "高", "MEDIUM": "中", "LOW": "低"}
-                        parts = [f"{zh[k]} {levels[k]}" for k in zh if levels.get(k)]
-                        label = "完成" if done else STATUS_ZH.get(status, status) or "进行中"
-                        text = f"评审：{label}｜全文风险 {summary.get('total', 0)} 项"
-                        if parts:
-                            text += "（" + " / ".join(parts) + "）"
-                        self._cm_bridge.review.emit(text, "ok" if done else "warn")
-                        progress = summary.get("progress")
-                        pct = f" {progress}%" if isinstance(progress, int) and 0 <= progress < 100 else ""
-                        self._cm_archive_ui(f"归档：已归档 #{contract_id}｜{name}　"
-                                            + (text if done else f"评审中{pct}（{label}）"),
-                                            "ok" if done else "warn" if failed else "busy")
-                    if done:
-                        if self._cm_apply_remote_risks(int(contract_id), fp) >= 0:
-                            with self._cm_watch_lock:
-                                self._cm_review_synced.add(watch_key)
-                            if current:
-                                self._cm_load_contracts()
-                            return
-                    elif failed:
-                        return
-                    # 初期 5 秒一次，持续任务降低频率；没有原来的 30 秒截断。
-                    wait_s = delay_s if attempt < 12 else max(delay_s, 15.0)
-                    if self._cm_watch_stop.wait(max(0.001, wait_s)):
-                        return
-            finally:
-                with self._cm_watch_lock:
-                    self._cm_watchers.discard(watch_key)
-                    self._cm_watch_retry[watch_key] = time.monotonic() + 30.0
+            for _ in range(max(1, tries)):
+                try:
+                    summary = self.cm_sync.contract_summary(contract_id) if self.cm_sync else {}
+                except Exception:
+                    summary = {}
+                if not summary:
+                    return
+                status = str(summary.get("status") or "").upper()
+                task_status = str(summary.get("task_status") or "").upper()
+                levels = summary.get("levels") or {}
+                zh = {"HIGH": "高", "MEDIUM": "中", "LOW": "低"}
+                parts = [f"{zh[k]} {levels[k]}" for k in ("HIGH", "MEDIUM", "LOW") if levels.get(k)]
+                label = STATUS_ZH.get(status, status) or STATUS_ZH.get(task_status, task_status) or "进行中"
+                text = (f"评审：{label}　风险 {summary.get('total', 0)} 条"
+                        + ("（" + " / ".join(parts) + "）" if parts else ""))
+                self._cm_bridge.review.emit(text, "ok" if status == "COMPLETED" else "warn")
+                # 归档状态行同步显示"归档到哪一步了"：上传完成 → 评审中 N% → 评审完成
+                progress = summary.get("progress")
+                name = getattr(self, "_cm_archive_name", "") or ""
+                if status == "COMPLETED":
+                    self._cm_archive_ui(
+                        f"归档：已归档 #{contract_id}｜{name}　评审完成"
+                        f"（风险 {summary.get('total', 0)} 条"
+                        + ("、" + " / ".join(parts) if parts else "") + "）", "ok")
+                else:
+                    pct = f" {progress}%" if isinstance(progress, int) and 0 <= progress < 100 else ""
+                    self._cm_archive_ui(
+                        f"归档：已归档 #{contract_id}｜{name}　评审中{pct}（{label}）", "busy")
+                if status in ("COMPLETED", "FAILED") or task_status in ("COMPLETED", "FAILED"):
+                    # 评审完成 → 把对方的结论按文档指纹存下来，并通知覆盖层改用后台结论框原文
+                    if status == "COMPLETED":
+                        self._cm_apply_remote_risks(int(contract_id))
+                    self._cm_load_contracts()
+                    return
+                time.sleep(delay_s)
+            if self.cm_sync:
+                try:
+                    self.cm_sync.build_risk_map(contract_id)
+                except Exception:
+                    pass
 
         threading.Thread(target=work, name="cm-watch", daemon=True).start()
 
@@ -1356,7 +1652,7 @@ class ControlCenter:
         except Exception:
             return 0
 
-    def _cm_mark_archived(self, path: str, contract_id: int, title: str = "") -> str:
+    def _cm_mark_archived(self, path: str, contract_id: int, title: str = "") -> None:
         """给"刚刚成功归档的这份"打上归档标记：算出它的文档指纹并写进合同库。
 
         手动归档和自动归档共用这条路径——否则手动传过的文档没有标记，
@@ -1377,9 +1673,8 @@ class ControlCenter:
             fp = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
             FindingLibrary().mark_archived(fp, self._rules_version(), int(contract_id),
                                            title=title, path=str(path))
-            return fp
         except Exception:
-            return ""
+            pass
 
     def _cm_remember_contract(self, contract_id: int, path: str) -> None:
         """记下最近归档的合同，供『回传决策』建立 risk_id 映射与『查看报告』使用。"""
@@ -1553,48 +1848,45 @@ class ControlCenter:
         except Exception:
             return QGuiApplication.primaryScreen().availableGeometry()
 
-    def _place_panel(self) -> None:
-        """把面板整个放进**悬浮球所在屏幕**的可用区域，左右都留得住。
+    def _compute_panel_placement(self, refresh_size: bool = True):
+        """量面板放置：四向选边（apple 灵动岛弹层逻辑），返回 (screen, island_rect, side, final_rect)。
 
-        规则（用户要求"注意左右侧显示"）：
-          * 左边放得下就放左边（悬浮球通常贴屏幕右缘）；
-          * 左边放不下、右边放得下 → 放右边；
-          * 两边都放不下（球在中间且屏幕很窄）→ 贴着屏幕内边放，**绝不越界、绝不压住球**；
-          * 纵向与悬浮球底边对齐（像挂在球上），再夹进屏幕。
-        高度随内容变（展开「更多设置」/风险清单/合同库都会变），所以要量两次。
+        refresh_size=False 时轻算（岛拖动跟随用：不重测高度，位置弹簧 0.12s 跟上）。
         """
         screen = self._screen_for_icon()
-        # 高度上限跟着屏幕走（规范里的 580 只是"瘦身目标"，内容比它长）；再按**内容**量一次
-        expanded = self.panel.library_expanded() or self.panel.risks_expanded()
-        want = PANEL_MAX_HEIGHT_EXPANDED if expanded else PANEL_MAX_HEIGHT
-        cap = max(420, min(want, screen.height() - 32))
-        for _ in range(2):
-            self.panel.adjustSize()
+        if refresh_size:
+            expanded = (self.panel.library_expanded() or self.panel.risks_expanded())
+            want = self.panel.height()   # 双态方案：外框跟随内容（≤580 上限），不再恒定
+            cap = max(420, min(want, screen.height() - 32))
+            for _ in range(2):
+                self.panel.adjustSize()
+                QApplication.processEvents()
+            self.panel.fit_height(cap)
+            self._last_cap = cap
             QApplication.processEvents()
-        self.panel.fit_height(cap)
-        QApplication.processEvents()
         w, h = self.panel.width(), self.panel.height()
-        pad = 10
-        left_x = self.icon.x() - w - pad
-        right_x = self.icon.x() + self.icon.width() + pad
-        room_left = left_x >= screen.left() + 8
-        room_right = right_x + w <= screen.right() - 8
-        if room_left:
-            x, side = left_x, "左"
-        elif room_right:
-            x, side = right_x, "右"
-        else:                                   # 两边都放不下 → 贴边，但不压球
-            x = (screen.right() - w - 8) if self.icon.x() > screen.center().x() \
-                else (screen.left() + 8)
-            side = "贴边"
-        x = max(screen.left() + 8, min(x, screen.right() - w - 8))
-        y = self.icon.y() + self.icon.height() - h     # 面板底边对齐球底边
-        y = max(screen.top() + 8, min(y, screen.bottom() - h - 8))
-        self.panel.move(int(x), int(y))
+        island = (self.icon.x(), self.icon.y(),
+                  self.icon.x() + self.icon.width(),
+                  self.icon.y() + self.icon.height())
+        side, final = compute_panel_placement(screen, island, w, h)
+        return screen, island, side, final
+
+    def _place_panel(self, smooth: bool = False) -> None:
+        """摆放面板：算边 → 把锚点交给面板 → 面板自己决定（未显示=停在最终位；开着=弹簧跟随）。"""
+        screen, island, side, final = self._compute_panel_placement(refresh_size=not smooth)
         self._panel_side = side
-        if h > screen.height() - 16:
-            print(f"[warn] 面板高 {h}px，超过屏幕可用高度 {screen.height()}px，底部可能被截断"
+        self.panel.place(island, side, final)
+        if final[3] > screen.height() - 16:
+            print(f"[warn] 面板高 {final[3]}px，超过屏幕可用高度 {screen.height()}px，底部可能被截断"
                   f"（可收起风险清单/合同库）", flush=True)
+
+    def _follow_panel(self) -> None:
+        """岛被拖动：面板位置弹簧跟上（§7 空间一致性：弹窗跟着它的岛走）。"""
+        if not self.panel.isVisible():
+            return
+        screen, island, side, final = self._compute_panel_placement(refresh_size=False)
+        self._panel_side = side
+        self.panel.place(island, side, final)
 
     def _place_panel_if_visible(self) -> None:
         """面板正开着就重新量一次并摆放（关着就别动，用户下次打开会重新算）。"""
@@ -1627,7 +1919,7 @@ class ControlCenter:
 
     def toggle_panel(self) -> None:
         if self.panel.isVisible():
-            self.panel.hide()
+            self.panel.request_hide()   # 反向弹簧淡出（可打断），收敛后才真 hide
             self._panel_open = False
             self._apply_icon_tooltip()
             self._restore_foreground()
@@ -1687,6 +1979,39 @@ class ControlCenter:
             if not initial:
                 state = "开" if sync_cfg.archive_contracts else "关"
                 print(f"[归档] 打开合同即自动归档：{state}", flush=True)
+        # Agent（docs/18）：自主档位 / 自动归档 / 阈值 → settings.agent（原地改，主循环读同一对象）
+        # 阈值单位归一：面板 values() 给小数（0.85），启动 state 给百分数（85）——>1.5 一律当百分数
+        def _to_frac(v, default):
+            v = float(v)
+            return v / 100.0 if v > 1.5 else v
+        ag = self.settings.agent
+        if "agent_tier" in values:
+            ag.autonomy_tier = int(values.get("agent_tier", 2))
+        if "agent_auto_archive" in values:
+            ag.auto_archive = bool(values.get("agent_auto_archive"))
+        if "agent_auto_threshold" in values:
+            ag.auto_threshold = _to_frac(values.get("agent_auto_threshold"), 0.85)
+        if "agent_ask_threshold" in values:
+            ag.ask_threshold = _to_frac(values.get("agent_ask_threshold"), 0.60)
+        if "agent_enabled" in values:
+            ag.enabled = bool(values.get("agent_enabled", True))
+        if "second_opinion" in values:
+            ag.second_opinion = bool(values.get("second_opinion", True))
+        if "high_contrast" in values:
+            appearance.high_contrast = bool(values.get("high_contrast", False))
+        if "animations" in values:
+            appearance.animations = bool(values.get("animations", True))
+        if "sync_report" in values:
+            self._sync_cfg().report_results = bool(values.get("sync_report", False))
+        if "skills_enabled" in values:
+            ag.skills_enabled = bool(values.get("skills_enabled", True))
+        # 实验性功能（2026-11-11）：总开关 + 面板控件显隐配置
+        if "experimental_enabled" in values:
+            appearance.experimental_enabled = bool(values.get("experimental_enabled", False))
+            self.panel.set_experimental_mode(appearance.experimental_enabled)
+        if "panel_widgets" in values:
+            appearance.panel_widgets = values.get("panel_widgets", {}) or {}
+            self.panel.set_experimental_widgets(appearance.panel_widgets)
 
         # 应用到覆盖层
         self.window.border_alpha = appearance.border_alpha
@@ -1738,16 +2063,98 @@ class ControlCenter:
             elif "冷却" in low or "繁忙" in low:
                 self.panel.set_guard_state(f"{low} · 命中 {count} 条", "warn")
             else:
-                context = low.split(" · 全文风险 ", 1)
-                detail = "全文风险 " + context[1] if len(context) > 1 else f"当前页标注 {count} 处"
-                self.panel.set_guard_state(detail, "warn" if "请翻" in detail else "ok")
+                self.panel.set_guard_state(f"守护中 · 命中 {count} 条", "ok")
+
+    def set_local_risks(self, hits: list) -> None:
+        """把本地分析命中的风险条款传给面板——框里重点展示本合同的风险。
+
+        2026-11-11：用户要求面板重点展示"本合同的风险条款"。本地分析检测到的
+        风险（屏幕上框出来的那些）是最直接的来源，优先于 CM 评审汇总。
+        只在命中集合变化时更新（避免每轮 sync 都重建行导致闪烁）。"""
+        sig = tuple((h.hit_id, h.level, h.risk_name) for h in hits)
+        if sig == getattr(self, "_local_risk_sig", None):
+            return
+        self._local_risk_sig = sig
+        if not hits:
+            # 没有本地命中（前台不是合同）：不动风险区，保留 CM 评审数据
+            return
+        zh = {"HIGH": "高", "MEDIUM": "中", "LOW": "低"}
+        rows = []
+        for h in hits:
+            level = zh.get(str(h.level or ""), str(h.level or "?"))
+            name = str(h.risk_name or "") or str(h.risk_type or "")
+            note = str(h.clause_number or "").strip()
+            if not note:
+                ev = str(h.evidence or "").strip()
+                note = ev[:28] + ("…" if len(ev) > 28 else "")
+            rows.append({"done": True, "level": level, "name": name, "note": note})
+        order = {"高": 0, "中": 1, "低": 2}
+        rows.sort(key=lambda r: order.get(r["level"], 3))
+        header = f"本地检测：{len(rows)} 条风险"
+        self.panel.set_risk_rows(rows, [], header)
 
     def _on_icon_moved(self, x: int, y: int) -> None:
+        import time
+        self._last_user_drag = time.time()   # 用户刚拖过，回锚别跟手
         self.settings.appearance.icon_pos = (x, y)
         self.save()
+        self._follow_panel()
+
+    def _auto_reanchor(self) -> None:
+        """2026-11-11 自动回锚：岛被幽灵屏挪走（非用户拖）时拉回保存位置。
+        判据：岛当前位置离保存位置 >30px，且 5 秒内没有用户拖拽 → 幽灵屏挪的 → 拉回。
+        用户刚拖过（5 秒内）就不动，避免跟手。"""
+        import time
+        icon = self.icon
+        saved = self.settings.appearance.icon_pos
+        if not saved:
+            return
+        try:
+            sx, sy = int(saved[0]), int(saved[1])
+        except Exception:
+            return
+        cx, cy = icon.x(), icon.y()
+        if abs(cx - sx) > 30 or abs(cy - sy) > 30:
+            if time.time() - self._last_user_drag > 5:
+                icon.move(sx, sy)
+                icon.clamp_to_screen()
+                self._follow_panel()
+
+    def _open_settings_page(self) -> None:
+        """打开设置页（独立窗口）：放在岛的旁边，夹进虚拟桌面（跨屏也放得下）。"""
+        page = getattr(self, "settings_page", None)
+        if page is None:
+            return
+        icon = self.icon
+        ix, iy = icon.x(), icon.y()
+        iw, ih = icon.width(), icon.height()
+        pw, ph = page.width(), page.height()
+        vb = icon._clamp_bounds()
+        # 摆放：面板永远在岛的右侧，所以设置页优先放岛的左侧（互不压）；
+        # 若岛在副屏，则把设置页放到主屏居中——不压副屏上的岛/面板/你正在用的窗口。
+        from PySide6.QtGui import QGuiApplication
+        primary = QGuiApplication.primaryScreen()
+        pg = primary.geometry() if primary else None
+        on_primary = pg is not None and pg.left() <= ix < pg.right() and pg.top() <= iy < pg.bottom()
+        if on_primary:
+            x = ix - pw - 12
+            if x < vb.left():
+                x = ix + iw + 12
+            y = iy + (ih - ph) // 2
+        elif pg is not None:
+            x = pg.left() + (pg.width() - pw) // 2
+            y = pg.top() + (pg.height() - ph) // 2
+        else:
+            x = ix - pw - 12
+            y = iy + (ih - ph) // 2
+        x = min(max(x, vb.left()), max(vb.left(), vb.right() - pw))
+        y = min(max(y, vb.top()), max(vb.top(), vb.bottom() - ph))
+        page.move(int(x), int(y))
+        page.show()
+        page.raise_()
+        page.activateWindow()
 
     def _quit(self) -> None:
-        self._cm_watch_stop.set()
         self.hotkeys.unregister()
         self.panel_hotkeys.unregister()
         self.rescan_hotkeys.unregister()

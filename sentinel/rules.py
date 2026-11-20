@@ -30,14 +30,6 @@ NEGATION_WINDOW = 12
 NEGATION_VERBS = ("解除", "终止", "变更", "修改", "免责", "索赔", "转让", "披露")
 REGEX_TIMEOUT = 0.05
 
-# 本地预筛的同义表达；沿用企业规则的等级与建议，只扩展明确的文字证据。
-# 不启用已禁用的规则，也不把这些命中当作完整的大模型审核。
-LOCAL_EVIDENCE_PATTERNS = {
-    "UNLIMITED_LIABILITY": r"(?:责任|赔偿|损失)[^。；\n]{0,24}(?:无上限|上不封顶|没有上限)|(?:无上限|无限额|上不封顶)[^。；\n]{0,8}(?:责任|赔偿)",
-    "UNILATERAL_TERMINATION": r"(?:甲方|乙方|委托方|采购方)[^。；\n]{0,20}(?:任意|随时|单方)(?:解除|终止|取消)",
-    "ASYMMETRIC_LIABILITY": r"(?:甲方|乙方)[^。；\n]{0,6}(?:不承担任何(?:违约|赔偿|损害赔偿)责任|无需承担(?:违约|赔偿)责任)|(?:甲方|乙方)[^。；\n]{0,8}(?:赔偿|承担)[^。；\n]{0,8}全部损失",
-}
-
 SNAPSHOT_PATH = config.STORAGE_DIR / "rules_snapshot.json"
 
 try:  # 与 ContractMind 一致地使用 regex（支持超时）
@@ -108,24 +100,6 @@ class RuleSpec:
                 if _regex_negated(text, m.start(), m.group(0)):
                     return False, ""
                 return True, m.group(0)[:40]
-        pattern = LOCAL_EVIDENCE_PATTERNS.get(self.risk_type)
-        if pattern:
-            try:
-                m = _regex_search(pattern, text)
-            except Exception:
-                m = None
-            if m and not _regex_negated(text, m.start(), m.group(0)):
-                head = text[max(0, m.start() - NEGATION_WINDOW):m.start()]
-                if any(n in head for n in ("不得", "禁止", "不享有", "取消", "不适用", "不予")):
-                    return False, ""
-                if self.risk_type == "UNLIMITED_LIABILITY" and re.search(
-                    r"(?:不承担|无需承担|不得)[^。；\n]{0,8}(?:无上限|无限额|上不封顶|没有上限)",
-                    head + m.group(0),
-                ):
-                    return False, ""
-                if self.risk_type != "ASYMMETRIC_LIABILITY" and any(n in head for n in NEGATION_PREFIXES):
-                    return False, ""
-                return True, m.group(0)
         return False, ""
 
     # ------------------------------------------------------------------ 序列化

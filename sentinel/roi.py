@@ -95,18 +95,6 @@ def window_roi(window: WindowInfo, clamp: tuple[int, int, int, int] | None = Non
     return ReadingRoi((int(l), int(t), int(max(1, r - l)), int(max(1, b - t))), "window", True)
 
 
-def image_roi(window: WindowInfo, clamp: tuple[int, int, int, int] | None = None) -> ReadingRoi:
-    """图片查看器取完整客户区，保留页首标题/主体，排除顶部与底部工具栏。"""
-    x, y = window.client_origin
-    w, h = window.client_size
-    band = min(80, max(0, h // 16))
-    l, t, r, b = x, y + band, x + w, y + h - band
-    if clamp is not None:
-        cl, ct, cr, cb = clamp
-        l, t, r, b = max(l, cl), max(t, ct), min(r, cr), min(b, cb)
-    return ReadingRoi((int(l), int(t), int(max(1, r - l)), int(max(1, b - t))), "image-page", True)
-
-
 def toolbar_band_px(window: WindowInfo, ratio: float, max_px: int, min_px: int) -> int:
     """按客户区高度算出"顶部工具栏带"的像素高度（文档类应用用于排除功能区）。"""
     h = window.client_size[1]
@@ -253,3 +241,9 @@ class ChangeTracker:
         self._last_analyzed_signature = state.signature
         self._last_analyzed_mask = state.mask
         self._last_analyze_ts = time.monotonic()
+
+    def seconds_since_analyze(self) -> float:
+        """距上次全量分析多少秒（从未分析过返回 0）。"""
+        if self._last_analyze_ts <= 0:
+            return 0.0
+        return max(0.0, time.monotonic() - self._last_analyze_ts)

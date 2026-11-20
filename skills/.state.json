@@ -1,0 +1,6 @@
+{
+ "ai-contract-risk-review": {
+  "source": "github:https://github.com/zchstime/ai-contract-risk-review",
+  "enabled": true
+ }
+}
